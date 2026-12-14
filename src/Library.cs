@@ -1,0 +1,261 @@
+// KompasTextSearch — прикладная библиотека (ActiveX) КОМПАС-3D v22.
+// "Приложения -> Добавить приложение" (вкладка ActiveX / ProgID KompasTextSearch.Library).
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Forms;
+
+namespace KompasTextSearch
+{
+    [ComVisible(true)]
+    [Guid("D7A39E51-4C2B-4F18-9B7E-2A6C50F41B83")]
+    [ProgId("KompasTextSearch.Library")]
+    [ClassInterface(ClassInterfaceType.AutoDual)]
+    public class Library
+    {
+        static SearchForm form;
+
+        // ---------- контракт библиотеки КОМПАС ----------
+        [return: MarshalAs(UnmanagedType.BStr)]
+        public string GetLibraryName()
+        {
+            return "Поиск текста (чертёж/спецификация)";
+        }
+
+        [return: MarshalAs(UnmanagedType.BStr)]
+        public string ExternalMenuItem([In] short number,
+                                       [In, Out] ref short itemType,
+                                       [In, Out] ref short command)
+        {
+            itemType = 1;                                  // MENUITEM
+            if (number == 1) { command = 1; return "Поиск текста..."; }
+            if (number == 2) { command = -1; itemType = 3; return ""; } // ENDMENU
+            return "";
+        }
+
+        public void ExternalRunCommand([In] short command, [In] short mode,
+                [In, MarshalAs(UnmanagedType.IDispatch)] object kompas_)
+        {
+            if (command != 1) return;
+            ShowForm(kompas_);
+        }
+
+        // ---------- панель инструментов библиотеки (SDK ActiveX) ----------
+        // Идентификатор панели берется из ресурсов модуля (panel.res, ID=30000).
+        public int ExternalGetToolBarId([In] short barType, [In] short index)
+        {
+            // barType: 1 = обычная инструментальная панель, 0 = компактная.
+            if (barType == 1 && index == 0) return 30000;
+            return -1;
+        }
+
+        [return: MarshalAs(UnmanagedType.Struct)]
+        public object ExternalGetResourceModule()
+        {
+            // native-DLL с ресурсами панели (RCDATA состава + имя), лежит рядом со сборкой
+            try
+            {
+                string dir = System.IO.Path.GetDirectoryName(
+                    System.Reflection.Assembly.GetExecutingAssembly().Location);
+                string res = System.IO.Path.Combine(dir, "KompasTextSearch.res.dll");
+                if (System.IO.File.Exists(res)) return res;
+            }
+            catch (Exception) { }
+            return System.Reflection.Assembly.GetExecutingAssembly().Location;
+        }
+
+        // значок кнопки команды: КОМПАС может вызвать одну из этих перегрузок
+        public int ExternalGetImage([In] short command)
+        {
+            return MakeIcon(command);
+        }
+        public int ExternalGetImage([In] short command, [In] int enableDelete)
+        {
+            return MakeIcon(command);
+        }
+        public int ExternalGetImage([In] short command, [In, Out] ref short enableDelete)
+        {
+            enableDelete = 1; // пусть КОМПАС сам освобождает созданный HBITMAP
+            return MakeIcon(command);
+        }
+
+        static int MakeIcon(short command)
+        {
+            try
+            {
+                var bmp = new System.Drawing.Bitmap(24, 24,
+                    System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                using (var g = System.Drawing.Graphics.FromImage(bmp))
+                {
+                    g.Clear(System.Drawing.Color.Transparent);
+                    using (var pen = new System.Drawing.Pen(System.Drawing.Color.FromArgb(0, 90, 160), 2f))
+                    {
+                        g.DrawEllipse(pen, 3, 3, 13, 13);
+                        g.DrawLine(pen, 15, 15, 21, 21);
+                    }
+                }
+                return (int)(long)bmp.GetHbitmap(System.Drawing.Color.Transparent);
+            }
+            catch (Exception) { return 0; }
+        }
+
+        // вызов из макроса/кнопки без параметров: цепляемся к работающему КОМПАСу
+        public void OpenForm()
+        {
+            object kompas;
+            try { kompas = Marshal.GetActiveObject("KOMPAS.Application.5"); }
+            catch (Exception ex) { MessageBox.Show("Поиск текста: " + ex.Message); return; }
+            ShowForm(kompas);
+        }
+
+        static void ShowForm(object kompas)
+        {
+            if (form != null && !form.IsDisposed) { form.Activate(); return; }
+            try
+            {
+                form = new SearchForm(kompas);
+                form.Show();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Поиск текста: " + ex.Message, "Ошибка");
+            }
+        }
+
+        // ---------- самотест (вызывается тестом, без GUI) ----------
+        [return: MarshalAs(UnmanagedType.BStr)]
+        public string Selftest(
+            [MarshalAs(UnmanagedType.BStr)] string query,
+            [Optional, MarshalAs(UnmanagedType.BStr)] object kind,
+            [Optional] object useRegex)
+        {
+            string k = (kind == null || kind is System.Reflection.Missing)
+                ? "все" : Convert.ToString(kind);
+            bool rx = useRegex != null && !(useRegex is System.Reflection.Missing)
+                && Convert.ToBoolean(useRegex);
+            object kompas;
+            try { kompas = Marshal.GetActiveObject("KOMPAS.Application.5"); }
+            catch (Exception ex) { return "no_running_kompas: " + ex.Message; }
+            Engine eng;
+            try { eng = new Engine(kompas); }
+            catch (Exception ex) { return "engine_init_failed: " + ex.Message; }
+            object doc = eng.ActiveDoc();
+            StringBuilder sb = new StringBuilder();
+            sb.Append("doc=").Append(doc == null ? "NONE" :
+                Disp.LGet(doc, "Name")).Append(';');
+            List<Hit> hits = eng.Search(query, rx, false, k);
+            sb.Append("hits=").Append(hits.Count).Append(';');
+            for (int i = 0; i < hits.Count && i < 12; i++)
+            {
+                Engine.FocusResult f = eng.Focus(hits[i]);
+                sb.Append("[").Append(hits[i].kind).Append(" '").Append(hits[i].text)
+                  .Append("' sel=").Append(f.selected).Append(" zoom=").Append(f.zoomed)
+                  .Append(" view=").Append(f.viewSet).Append("] ");
+            }
+            return sb.ToString();
+        }
+
+        [return: MarshalAs(UnmanagedType.BStr)]
+        public string TestUi([MarshalAs(UnmanagedType.BStr)] string query)
+        {
+            object kompas;
+            try { kompas = Marshal.GetActiveObject("KOMPAS.Application.5"); }
+            catch (Exception ex) { return "no_running_kompas: " + ex.Message; }
+            try
+            {
+                SearchForm f = new SearchForm(kompas);
+                string r = f.RunTest(query);
+                f.Close();
+                return r;
+            }
+            catch (Exception ex) { return "ui_test_failed: " + ex.Message; }
+        }
+
+        // ---------- диагностика ----------
+        [return: MarshalAs(UnmanagedType.BStr)]
+        public string Diagnose()
+        {
+            object kompas;
+            try { kompas = Marshal.GetActiveObject("KOMPAS.Application.5"); }
+            catch (Exception ex) { return "no_running_kompas: " + ex.Message; }
+            Engine eng;
+            try { eng = new Engine(kompas); }
+            catch (Exception ex) { return "engine_init_failed: " + ex.Message; }
+            object doc = eng.ActiveDoc();
+            if (doc == null) return "no active doc";
+            StringBuilder sb = new StringBuilder();
+            sb.Append("doc=").Append(Disp.LGet(doc, "Name")).Append("; ");
+            object vlm = Disp.Prop(doc, "IKompasDocument2D", "ViewsAndLayersManager");
+            object views = Disp.Prop(vlm, "IViewsAndLayersManager", "Views");
+            int vn = Disp.CountOf(views, "IViews");
+            sb.Append("views=").Append(vn).Append("; ");
+            for (int i = 0; i < vn; i++)
+            {
+                object v = Disp.ItemOf(views, "IViews", i);
+                object cont = v;
+                object texts = Disp.Prop(cont, "IDrawingContainer", "DrawingTexts");
+                object sym = Disp.Qi(v, "ISymbols2DContainer");
+                object ld = Disp.Prop(sym, "ISymbols2DContainer", "LineDimensions");
+                sb.Append("v").Append(i).Append(": texts=")
+                  .Append(Disp.CountOf(texts, "IDrawingTexts"))
+                  .Append(" dims=").Append(Disp.CountOf(ld, "ILineDimensions")).Append("; ");
+                int nld = Disp.CountOf(ld, "ILineDimensions");
+                for (int j = 0; j < nld && j < 3; j++)
+                {
+                    object d = Disp.ItemOf(ld, "ILineDimensions", j);
+                    object dt = Disp.Qi(d, "IDimensionText");
+                    object nv = Disp.Prop(dt, "IDimensionText", "NominalValue");
+                    sb.Append("dim").Append(j).Append("=").Append(nv).Append(" ");
+                }
+            }
+            return sb.ToString();
+        }
+
+        // ---------- регистрация ----------
+        [ComRegisterFunction]
+        public static void RegisterKompasLib(Type t)
+        {
+            string rel = @"Software\Classes\CLSID\{" + t.GUID.ToString() + "}";
+            foreach (var root in new[] {
+                    Microsoft.Win32.Registry.LocalMachine,
+                    Microsoft.Win32.Registry.CurrentUser })
+            {
+                try
+                {
+                    Microsoft.Win32.RegistryKey key = root.OpenSubKey(rel, true);
+                    if (key == null) continue;
+                    key.CreateSubKey("Kompas_Library");
+                    Microsoft.Win32.RegistryKey ips =
+                        key.OpenSubKey("InprocServer32", true);
+                    if (ips != null)
+                        ips.SetValue(null,
+                            Environment.GetFolderPath(
+                                Environment.SpecialFolder.System) + @"\mscoree.dll");
+                    key.Close();
+                    return;
+                }
+                catch (Exception) { }
+            }
+        }
+
+        [ComUnregisterFunction]
+        public static void UnregisterKompasLib(Type t)
+        {
+            string rel = @"Software\Classes\CLSID\{" + t.GUID.ToString() + "}";
+            foreach (var root in new[] {
+                    Microsoft.Win32.Registry.LocalMachine,
+                    Microsoft.Win32.Registry.CurrentUser })
+            {
+                try
+                {
+                    Microsoft.Win32.RegistryKey key = root.OpenSubKey(rel, true);
+                    if (key == null) continue;
+                    key.DeleteSubKey("Kompas_Library", false);
+                    key.Close();
+                }
+                catch (Exception) { }
+            }
+        }
+    }
+}

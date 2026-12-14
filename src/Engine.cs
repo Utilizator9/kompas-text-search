@@ -1,0 +1,519 @@
+// Движок поиска: IDispatch::Invoke по memid из kAPI7.tlb (Disp.*) + Qi по интерфейсам.
+using System;
+using System.Collections.Generic;
+using System.Text.RegularExpressions;
+
+namespace KompasTextSearch
+{
+    public class Hit
+    {
+        public string text = "";
+        public string kind = "";
+        public int view = 0;
+        public double x = 0, y = 0;
+        public bool hasPos = false;
+        public double rx = 40, ry = 40; // полуразмеры окна зума
+        public string meta = "";
+        public object obj = null;
+    }
+
+    public class Engine
+    {
+        static readonly Regex FieldRe =
+            new Regex(@"\^\(#\d+~[^)]*\)([^;~]*);([^~]*)~");
+
+        public object kompas5;   // KompasObject (API5)
+        public object app7;      // IApplication (API7)
+
+        public Engine(object kompas)
+        {
+            kompas5 = kompas;
+            app7 = Disp.LCall(kompas, "ksGetApplication7");
+            if (app7 == null) throw new Exception("ksGetApplication7 failed");
+        }
+
+        public object ActiveDoc()
+        {
+            return Disp.Prop(app7, "IApplication", "ActiveDocument");
+        }
+
+        static string CleanFields(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            return FieldRe.Replace(s, m =>
+            {
+                string val = m.Groups[2].Value;
+                return string.IsNullOrEmpty(val) ? m.Groups[1].Value : val;
+            });
+        }
+
+        static string StrOf(object it)
+        {
+            if (it == null) return null;
+            object s = Disp.Prop(it, "IText", "Str");
+            if (s == null) s = Disp.Prop(it, "ITextLine", "Str");
+            return s == null ? null : Convert.ToString(s);
+        }
+
+        static int ToInt(object v, int dflt)
+        {
+            try { return Convert.ToInt32(v); } catch (Exception) { return dflt; }
+        }
+
+        static double ToDbl(object v)
+        {
+            try { return Convert.ToDouble(v); } catch (Exception) { return 0; }
+        }
+
+        static double[] FlattenPoint(object pos)
+        {
+            if (pos == null) return null;
+            var nums = new List<double>();
+            Walk(pos, 0, nums);
+            if (nums.Count >= 3 && (nums[0] == 0.0 || nums[0] == 1.0))
+                nums.RemoveAt(0);
+            if (nums.Count >= 2) return new double[] { nums[0], nums[1] };
+            return null;
+        }
+
+        static void Walk(object v, int depth, List<double> nums)
+        {
+            if (v == null || depth > 4 || nums.Count >= 6) return;
+            if (v is double) { nums.Add((double)v); return; }
+            Array arr = v as Array;
+            if (arr != null) { foreach (object e in arr) Walk(e, depth + 1, nums); return; }
+            try { nums.Add(Convert.ToDouble(v)); } catch (Exception) { }
+        }
+
+        // ------- чертёж -------
+        string DimCaption(object d)
+        {
+            object dt = Disp.Qi(d, "IDimensionText");
+            if (dt == null) return null;
+            string pre = StrOf(Disp.Prop(dt, "IDimensionText", "Prefix")) ?? "";
+            string suf = StrOf(Disp.Prop(dt, "IDimensionText", "Suffix")) ?? "";
+            string und = StrOf(Disp.Prop(dt, "IDimensionText", "TextUnder")) ?? "";
+            string nom = StrOf(Disp.Prop(dt, "IDimensionText", "NominalText")) ?? "";
+            if (nom.Length == 0)
+            {
+                object v = Disp.Prop(dt, "IDimensionText", "NominalValue");
+                if (v != null) { try { nom = Convert.ToDouble(v).ToString("G"); } catch (Exception) { } }
+            }
+            string s = CleanFields((pre + " " + nom + " " + suf + " " + und).Trim());
+            object tol = Disp.Prop(dt, "IDimensionText", "Tolerance");
+            string ts = tol == null ? "" : (StrOf(tol) ?? Convert.ToString(tol) ?? "");
+            if (ts.Length > 0) s += " " + ts;
+            return s.Length == 0 ? null : s;
+        }
+
+        double[] DimPoint(object d)
+        {
+            object d2 = Disp.Qi(d, "IDimension2D") ?? d;
+            double[] p = FlattenPoint(Disp.Meth(d2, "IDimension2D", "GetTextPosition"));
+            if (p == null) p = FlattenPoint(Disp.Meth(d2, "IDimension2D", "GetDimensionPoint"));
+            return p;
+        }
+
+        void SearchTexts(object container, int vnum, Regex rx, List<Hit> hits)
+        {
+            object texts = Disp.Prop(container, "IDrawingContainer", "DrawingTexts");
+            int n = Disp.CountOf(texts, "IDrawingTexts");
+            for (int i = 0; i < n; i++)
+            {
+                object t = Disp.ItemOf(texts, "IDrawingTexts", i);
+                if (t == null) continue;
+                string s = StrOf(Disp.Qi(t, "IText"));
+                if (string.IsNullOrEmpty(s)) continue;
+                s = CleanFields(s);
+                foreach (string line in s.Split('\n'))
+                    if (rx.Match(line).Success)
+                    {
+                        Hit h = new Hit();
+                        h.text = line.Trim(); h.kind = "текст"; h.view = vnum;
+                        h.obj = t;
+                        h.x = ToDbl(Disp.Prop(t, "IDrawingText", "X"));
+                        h.y = ToDbl(Disp.Prop(t, "IDrawingText", "Y"));
+                        h.hasPos = true;
+                        hits.Add(h);
+                        break;
+                    }
+            }
+        }
+
+        void SearchDims(object sym, string collName, string iface, int vnum, Regex rx, List<Hit> hits)
+        {
+            object coll = Disp.Prop(sym, "ISymbols2DContainer", collName);
+            int n = Disp.CountOf(coll, iface);
+            for (int i = 0; i < n; i++)
+            {
+                object d = Disp.ItemOf(coll, iface, i);
+                if (d == null) continue;
+                string s = DimCaption(d);
+                if (s == null || !rx.Match(s).Success) continue;
+                Hit h = new Hit();
+                h.text = s.Trim(); h.kind = "размер:" + collName; h.view = vnum;
+                h.obj = d;
+                double[] p = DimPoint(d);
+                if (p != null) { h.x = p[0]; h.y = p[1]; h.hasPos = true; }
+                hits.Add(h);
+            }
+        }
+
+        void SearchSymbols(object sym, int vnum, Regex rx, List<Hit> hits)
+        {
+            string[] colls = { "Roughs", "Bases", "Leaders", "RemoteElements",
+                               "CutLines", "Tolerances" };
+            foreach (string nm in colls)
+            {
+                object coll = Disp.Prop(sym, "ISymbols2DContainer", nm);
+                int n = Disp.CountOf(coll, "IDrawingObjects");
+                for (int i = 0; i < n; i++)
+                {
+                    object o = Disp.ItemOf(coll, "IDrawingObjects", i);
+                    if (o == null) continue;
+                    string s = StrOf(Disp.Qi(o, "IText"));
+                    if (!string.IsNullOrEmpty(s) && rx.Match(s).Success)
+                    {
+                        Hit h = new Hit();
+                        h.text = s.Trim(); h.kind = "символ:" + nm; h.view = vnum; h.obj = o;
+                        hits.Add(h);
+                    }
+                    if (nm != "Leaders")
+                    {
+                        string kind2 = null, iface2 = null;
+                        string[] tp = null;
+                        if (nm == "ViewPointers") { kind2 = "стрелка вида"; iface2 = "IViewPointer";
+                            tp = new string[] { "Text", "AdditionalText" }; }
+                        else if (nm == "RemoteElements") { kind2 = "участок"; iface2 = "IRemoteElement";
+                            tp = new string[] { "TextUp", "TextDown", "AdditionalText" }; }
+                        else if (nm == "CutLines") { kind2 = "разрез"; iface2 = "ICutLine";
+                            tp = new string[] { "Text", "AdditionalText" }; }
+                        if (kind2 == null) continue;
+                        double cx = ToDbl(Disp.Prop(o, iface2,
+                            iface2 == "IViewPointer" ? "TextX" :
+                            iface2 == "IRemoteElement" ? "Xc" : "X1"));
+                        double cy = ToDbl(Disp.Prop(o, iface2,
+                            iface2 == "IViewPointer" ? "TextY" :
+                            iface2 == "IRemoteElement" ? "Yc" : "Y1"));
+                        bool okc = cx != 0 || cy != 0;
+                        foreach (string p in tp)
+                        {
+                            string s2 = StrOf(Disp.Prop(o, iface2, p));
+                            if (string.IsNullOrEmpty(s2) || !rx.Match(s2).Success) continue;
+                            Hit h = new Hit();
+                            h.text = s2.Trim(); h.kind = kind2; h.view = vnum; h.obj = o;
+                            h.x = cx; h.y = cy; h.hasPos = okc; h.meta = p;
+                            hits.Add(h);
+                        }
+                        continue;
+                    }
+                    // выноски: тексты на полке/ветвях (ILeader)
+                    foreach (string p in new string[] { "TextOnShelf", "TextUnderShelf",
+                        "TextAfterShelf", "TextOnBranch", "TextUnderBranch" })
+                    {
+                        s = StrOf(Disp.Prop(o, "ILeader", p));
+                        if (string.IsNullOrEmpty(s) || !rx.Match(s).Success) continue;
+                        Hit h = new Hit();
+                        h.text = s.Trim(); h.kind = "выноска"; h.view = vnum; h.obj = o;
+                        h.meta = p;
+                        hits.Add(h);
+                    }
+                    // позиции (IPositionLeader): номер + текст под позицией
+                    s = StrOf(Disp.Prop(o, "IPositionLeader", "Positions"));
+                    if (!string.IsNullOrEmpty(s) && rx.Match(s).Success)
+                    {
+                        Hit h = new Hit();
+                        h.text = s.Trim(); h.kind = "позиция"; h.view = vnum; h.obj = o;
+                        hits.Add(h);
+                    }
+                    s = StrOf(Disp.Prop(o, "IPositionLeader", "UnderPositionText"));
+                    if (!string.IsNullOrEmpty(s) && rx.Match(s).Success)
+                    {
+                        Hit h = new Hit();
+                        h.text = s.Trim(); h.kind = "позиция"; h.view = vnum; h.obj = o;
+                        h.meta = "под позицией";
+                        hits.Add(h);
+                    }
+                }
+            }
+        }
+
+        void SearchTables(object sym, int vnum, Regex rx, List<Hit> hits)
+        {
+            foreach (string cn in new string[] { "DrawingTables", "AssociationTables" })
+            {
+                object tables = Disp.Prop(sym, "ISymbols2DContainer", cn);
+                int n = Disp.CountOf(tables, "IDrawingObjects");
+                for (int i = 0; i < n; i++)
+                {
+                    object t = Disp.ItemOf(tables, "IDrawingObjects", i);
+                    if (t == null) continue;
+                    object grid = Disp.Qi(t, "ITable");
+                    if (grid == null) continue;
+                    int nr = ToInt(Disp.Prop(grid, "ITable", "RowsCount"), 0);
+                    int nc = ToInt(Disp.Prop(grid, "ITable", "ColumnsCount"), 0);
+                    for (int r = 0; r < nr; r++)
+                        for (int c = 0; c < nc; c++)
+                        {
+                            object cell = Disp.PropArg(grid, "ITable", "Cell", r, c);
+                            string s = null;
+                            if (cell is string) s = (string)cell;
+                            else if (cell is double || cell is int) s = Convert.ToString(cell);
+                            else if (cell != null)
+                            {
+                                object txt = Disp.Prop(cell, "ITableCell", "Text");
+                                s = StrOf(Disp.Qi(txt, "IText")) ?? StrOf(txt);
+                                if (s == null && txt != null &&
+                                    txt.GetType().Name != "__ComObject")
+                                    s = Convert.ToString(txt);
+                            }
+                            if (string.IsNullOrEmpty(s) || !rx.Match(s).Success) continue;
+                            Hit h = new Hit();
+                            h.text = s.Trim(); h.kind = "таблица"; h.view = vnum; h.obj = t;
+                            h.meta = "ячейка " + (r + 1) + "x" + (c + 1);
+                            hits.Add(h);
+                        }
+                }
+            }
+        }
+
+        public List<Hit> Search(string query, bool regex, bool caseSensitive)
+        {
+            return Search(query, regex, caseSensitive, "все");
+        }
+
+        // kindFilter: все | размеры | тексты | символы | таблицы | штамп | спецификация
+        public List<Hit> Search(string query, bool regex, bool caseSensitive, string kindFilter)
+        {
+            Regex rx;
+            try
+            {
+                rx = new Regex(regex ? query : Regex.Escape(query),
+                    caseSensitive ? RegexOptions.None : RegexOptions.IgnoreCase);
+            }
+            catch (Exception) { return new List<Hit>(); }
+
+            var hits = new List<Hit>();
+            object doc = ActiveDoc();
+            if (doc == null) return hits;
+
+            // спецификация?
+            object spc = Disp.Qi(doc, "ISpecificationDocument");
+            object descs = spc == null ? null :
+                Disp.Prop(spc, "ISpecificationDocument", "SpecificationDescriptions");
+            if (descs != null && Disp.CountOf(descs, "ISpecificationDescriptions") > 0)
+            {
+                SearchSpec(descs, rx, hits);
+                FilterKind(hits, kindFilter);
+                return hits;
+            }
+
+            object vlm = Disp.Prop(doc, "IKompasDocument2D", "ViewsAndLayersManager");
+            object views = Disp.Prop(vlm, "IViewsAndLayersManager", "Views");
+            int vn = Disp.CountOf(views, "IViews");
+            for (int i = 0; i < vn; i++)
+            {
+                object v = Disp.ItemOf(views, "IViews", i);
+                if (v == null) continue;
+                int vnum = ToInt(Disp.Prop(v, "IView", "Number"), i + 1);
+                SearchTexts(v, vnum, rx, hits);
+                object sym = Disp.Qi(v, "ISymbols2DContainer");
+                if (sym != null)
+                {
+                    SearchDims(sym, "LineDimensions", "ILineDimensions", vnum, rx, hits);
+                    SearchDims(sym, "ArcDimensions", "IArcDimensions", vnum, rx, hits);
+                    SearchDims(sym, "AngleDimensions", "IAngleDimensions", vnum, rx, hits);
+                    SearchDims(sym, "DiametralDimensions", "IDiametralDimensions", vnum, rx, hits);
+                    SearchDims(sym, "RadialDimensions", "IRadialDimensions", vnum, rx, hits);
+                    SearchDims(sym, "BreakLineDimensions", "IBreakLineDimensions", vnum, rx, hits);
+                    SearchDims(sym, "BreakRadialDimensions", "IBreakRadialDimensions", vnum, rx, hits);
+                    SearchSymbols(sym, vnum, rx, hits);
+                    SearchTables(sym, vnum, rx, hits);
+                }
+            }
+
+            // штамп
+            object sheets = Disp.Prop(doc, "IKompasDocument", "LayoutSheets");
+            int ns = Disp.CountOf(sheets, "ILayoutSheets");
+            for (int si = 0; sheets != null && si < ns; si++)
+            {
+                object sheet = Disp.ItemOf(sheets, "ILayoutSheets", si);
+                object stamp = Disp.Prop(sheet, "ILayoutSheet", "Stamp");
+                if (stamp == null) continue;
+                // штамп — под рабочей областью рамки справа (ГОСТ, 185 мм шириной).
+                // GetPlaceInsideFrames(0) => [x1,y1,x2,y2]: x2=правый край рамки,
+                // y2=нижний край рабочей области (=верх штампа).
+                double sx = 0, sy = 0;
+                bool have = false;
+                object place = Disp.Meth(sheet, "ILayoutSheet", "GetPlaceInsideFrames", 0);
+                List<double> nums = new List<double>();
+                Walk(place, 0, nums);
+                if (nums.Count == 5 && (nums[0] == 0.0 || nums[0] == 1.0))
+                    nums.RemoveAt(0); // служебный bool в начале
+                if (nums.Count >= 4)
+                {
+                    double fx2 = nums[2], fy2 = nums[3]; // x2=право рамки, y2=низ рабочей области
+                    sx = fx2 - 92.5;
+                    sy = fy2 - 27.5;
+                    have = true;
+                }
+                else
+                {
+                    // ГОСТ штамп 185x55 в правом нижнем углу формата с полями 5 мм:
+                    // центр = (W-5-92.5, 5+27.5)
+                    object fmt = Disp.Prop(sheet, "ILayoutSheet", "Format");
+                    double fw = ToDbl(Disp.Prop(fmt, "ISheetFormat", "FormatWidth"));
+                    sx = fw - 97.5; sy = 32.5; have = fw > 0;
+                }
+                var seen = new HashSet<int>();
+                int cid = ToInt(Disp.Meth(stamp, "IStamp", "GetNextColumnId", 0), 0);
+                int guard = 0;
+                while (cid != 0 && !seen.Contains(cid) && guard < 300)
+                {
+                    guard++; seen.Add(cid);
+                    object it = Disp.Qi(Disp.Meth(stamp, "IStamp", "Text", cid), "IText");
+                    string s = CleanFields(StrOf(it));
+                    if (!string.IsNullOrEmpty(s) && rx.Match(s).Success)
+                    {
+                        Hit h = new Hit();
+                        h.text = s.Trim(); h.kind = "штамп";
+                        h.meta = "колонка " + cid; h.obj = it;
+                        h.x = sx; h.y = sy; h.hasPos = have;
+                        h.rx = 95; h.ry = 30;
+                        hits.Add(h);
+                    }
+                    cid = ToInt(Disp.Meth(stamp, "IStamp", "GetNextColumnId", cid), 0);
+                }
+            }
+
+            hits.Sort(delegate(Hit a, Hit b)
+            {
+                if (a.view != b.view) return a.view.CompareTo(b.view);
+                int c = a.y.CompareTo(b.y);
+                return c != 0 ? c : a.x.CompareTo(b.x);
+            });
+            FilterKind(hits, kindFilter);
+            return hits;
+        }
+
+        static void FilterKind(List<Hit> hits, string kindFilter)
+        {
+            if (string.IsNullOrEmpty(kindFilter) || kindFilter == "все") return;
+            List<Hit> keep = new List<Hit>();
+            foreach (Hit h in hits)
+            {
+                bool ok =
+                    kindFilter == "размеры"      ? h.kind.StartsWith("размер:") :
+                    kindFilter == "тексты"       ? (h.kind == "текст" || h.kind == "выноска" ||
+                                                    h.kind == "позиция") :
+                    kindFilter == "выноски"      ? (h.kind == "выноска" || h.kind == "позиция") :
+                    kindFilter == "символы"      ? (h.kind.StartsWith("символ:") ||
+                                                    h.kind == "стрелка вида" ||
+                                                    h.kind == "участок" || h.kind == "разрез") :
+                    kindFilter == "таблицы"      ? h.kind == "таблица" :
+                    kindFilter == "штамп"        ? h.kind == "штамп" :
+                    kindFilter == "спецификация" ? h.kind == "спецификация" : true;
+                if (ok) keep.Add(h);
+            }
+            hits.Clear(); hits.AddRange(keep);
+        }
+
+        void SearchSpec(object descs, Regex rx, List<Hit> hits)
+        {
+            int nd = Disp.CountOf(descs, "ISpecificationDescriptions");
+            for (int di = 0; di < nd; di++)
+            {
+                object desc = Disp.ItemOf(descs, "ISpecificationDescriptions", di);
+                object objs = Disp.Prop(desc, "ISpecificationDescription", "BaseObjects");
+                int no = Disp.CountOf(objs, "ISpecificationBaseObjects");
+                for (int oi = 0; oi < no; oi++)
+                {
+                    object o = Disp.ItemOf(objs, "ISpecificationBaseObjects", oi);
+                    object cols = Disp.Prop(o, "ISpecificationBaseObject", "Columns");
+                    int nc = Disp.CountOf(cols, "ISpecificationColumns");
+                    for (int ci = 0; ci < nc; ci++)
+                    {
+                        object col = Disp.ItemOf(cols, "ISpecificationColumns", ci);
+                        object items = Disp.Prop(col, "ISpecificationColumn", "ColumnItems");
+                        int ni = Disp.CountOf(items, "ISpecificationColumnItems");
+                        for (int ii = 0; ii < ni; ii++)
+                        {
+                            object item = Disp.ItemOf(items, "ISpecificationColumnItems", ii);
+                            object val = Disp.Prop(item, "ISpecificationColumnItem", "Value");
+                            if (val == null) continue;
+                            string s = Convert.ToString(val);
+                            if (s.Length == 0 || !rx.Match(s).Success) continue;
+                            Hit h = new Hit();
+                            h.text = s.Trim(); h.kind = "спецификация"; h.obj = o;
+                            h.meta = "строка " + (oi + 1) + ", колонка " +
+                                     ToInt(Disp.Prop(col, "ISpecificationColumn", "Number"), ci);
+                            hits.Add(h);
+                        }
+                    }
+                }
+            }
+        }
+
+        // ------- фокус -------
+        public struct FocusResult { public bool selected; public bool zoomed; public bool viewSet; }
+
+        public FocusResult Focus(Hit hit)
+        {
+            FocusResult d = new FocusResult();
+            object doc = ActiveDoc();
+            if (doc == null) return d;
+
+            if (hit.obj != null && hit.kind != "штамп" && hit.kind != "спецификация")
+            {
+                object sm = Disp.Prop(doc, "IKompasDocument2D1", "SelectionManager");
+                if (sm != null)
+                {
+                    Disp.Meth(sm, "ISelectionManager", "UnselectAll");
+                    object r = Disp.Meth(sm, "ISelectionManager", "Select", hit.obj);
+                    try { d.selected = Convert.ToInt32(r) != 0; } catch (Exception) { }
+                }
+            }
+            if (hit.kind == "спецификация") return d;
+
+            // текущий вид
+            object vlm = Disp.Prop(doc, "IKompasDocument2D", "ViewsAndLayersManager");
+            object views = Disp.Prop(vlm, "IViewsAndLayersManager", "Views");
+            int vn = Disp.CountOf(views, "IViews");
+            for (int i = 0; i < vn; i++)
+            {
+                object v = Disp.ItemOf(views, "IViews", i);
+                int num = ToInt(Disp.Prop(v, "IView", "Number"), i + 1);
+                if (num == hit.view)
+                {
+                    Disp.PSet(v, "IView", "Current", true);
+                    object back = Disp.Prop(v, "IView", "Current");
+                    try { d.viewSet = Convert.ToBoolean(back); } catch (Exception) { }
+                    break;
+                }
+            }
+
+            // зум: только если у находки есть координаты (тексты, размеры, штамп).
+            // Выноски/позиции/таблицы координат не отдают — их достаточно выделить.
+            if (!hit.hasPos) return d;
+            double rx = hit.rx, ry = hit.ry;
+            object frames = Disp.Prop(doc, "IKompasDocument", "DocumentFrames");
+            object frame = Disp.PropArg(frames, "IDocumentFrames", "Item", 0);
+            if (frame == null) frame = frames;
+            if (frame != null)
+            {
+                object z = Disp.Meth(frame, "IDocumentFrame", "Zoom",
+                    hit.x - rx, hit.y - ry, hit.x + rx, hit.y + ry);
+                if (z != null) d.zoomed = true;
+                Disp.Meth(frame, "IDocumentFrame", "RefreshWindow");
+            }
+            if (!d.zoomed)
+            {
+                object d2 = Disp.LCall(kompas5, "ActiveDocument2D");
+                object k = Disp.LCall(d2, "ksZoom", hit.x - rx, hit.y - ry,
+                                                  hit.x + rx, hit.y + ry);
+                try { d.zoomed = Convert.ToInt32(k) == 1; } catch (Exception) { }
+            }
+            return d;
+        }
+    }
+}

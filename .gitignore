@@ -1,0 +1,8 @@
+# артефакты сборки
+build/*.dll
+build/*.exe
+build/*.res
+*.old*
+*.new.dll
+__pycache__/
+*.pyc

@@ -1,0 +1,172 @@
+// Строка поиска — форма без модульности; создаётся из ExternalRunCommand.
+using System;
+using System.Collections.Generic;
+using System.Windows.Forms;
+
+namespace KompasTextSearch
+{
+    public class SearchForm : Form
+    {
+        Engine engine;
+        List<Hit> hits = new List<Hit>();
+        int index = -1;
+
+        TextBox search;
+        CheckBox cbCase, cbRegex;
+        ComboBox cbKind, cbPreset;
+        Label status;
+        ListBox results;
+
+        //Presets нормоконтроля: (подпись, запрос, regex?, фильтр типа)
+        static readonly string[][] PRESETS = new string[][] {
+            new string[] { "(свой вариант)", "", "", "" },
+            new string[] { "размеры с посадкой H7", @"\b\d+(\.\d+)?\s*H7\b", "1", "размеры" },
+            new string[] { "размеры с любой посадкой", @"[Ø⌀R]?\s*\d+(\.\d+)?\s*[A-Za-zА-Яа-яЁё]\d\b", "1", "размеры" },
+            new string[] { "допуски ±", @"\d\s*±\s*\d", "1", "размеры" },
+            new string[] { "шероховатость Ra", "Ra", "0", "символы" },
+            new string[] { "радиусы R", @"R\s*\d", "1", "размеры" },
+        };
+
+        public SearchForm(object kompas)
+        {
+            engine = new Engine(kompas);
+
+            Text = "Поиск текста";
+            FormBorderStyle = FormBorderStyle.SizableToolWindow;
+            StartPosition = FormStartPosition.Manual;
+            Location = new System.Drawing.Point(300, 60);
+            ClientSize = new System.Drawing.Size(900, 260);
+            TopMost = true;
+            ShowInTaskbar = false;
+
+        var top = new Panel { Dock = DockStyle.Top, Height = 64 };
+            var lbl = new Label { Text = "Найти:", AutoSize = true,
+                                  Location = new System.Drawing.Point(6, 9) };
+            search = new TextBox { Location = new System.Drawing.Point(52, 6),
+                                   Width = 320 };
+            search.KeyDown += delegate(object s, KeyEventArgs e)
+            { if (e.KeyCode == Keys.Enter) DoSearch(); };
+            cbCase = new CheckBox { Text = "регистр",
+                                    Location = new System.Drawing.Point(384, 8),
+                                    AutoSize = true };
+            cbRegex = new CheckBox { Text = "regex",
+                                     Location = new System.Drawing.Point(456, 8),
+                                     AutoSize = true };
+            var bFind = MakeButton("Найти", 518, Go(delegate { DoSearch(); }));
+            var bPrev = MakeButton("\u25c0", 590, Go(delegate { Step(-1); }));
+            var bNext = MakeButton("\u25b6", 636, Go(delegate { Step(1); }));
+            var bClr  = MakeButton("\u2715", 682, Go(delegate { Clear(); }));
+
+            var lblKind = new Label { Text = "Где:", AutoSize = true,
+                                      Location = new System.Drawing.Point(6, 41) };
+            cbKind = new ComboBox { Location = new System.Drawing.Point(44, 38),
+                                    Width = 120, DropDownStyle = ComboBoxStyle.DropDownList };
+            cbKind.Items.AddRange(new object[] { "все", "размеры", "тексты", "выноски",
+                "символы", "таблицы", "штамп", "спецификация" });
+            cbKind.SelectedIndex = 0;
+            var lblPreset = new Label { Text = "Нормоконтроль:", AutoSize = true,
+                                        Location = new System.Drawing.Point(180, 41) };
+            cbPreset = new ComboBox { Location = new System.Drawing.Point(280, 38),
+                                      Width = 250, DropDownStyle = ComboBoxStyle.DropDownList };
+            foreach (string[] p in PRESETS) cbPreset.Items.Add(p[0]);
+            cbPreset.SelectedIndex = 0;
+            cbPreset.SelectedIndexChanged += delegate
+            {
+                int i = cbPreset.SelectedIndex;
+                if (i <= 0) return;
+                search.Text = PRESETS[i][1];
+                cbRegex.Checked = PRESETS[i][2] == "1";
+                int ki = cbKind.FindStringExact(PRESETS[i][3]);
+                if (ki >= 0) cbKind.SelectedIndex = ki;
+                DoSearch();
+            };
+
+            top.Controls.AddRange(new Control[] { lbl, search, cbCase, cbRegex,
+                bFind, bPrev, bNext, bClr, lblKind, cbKind, lblPreset, cbPreset });
+
+            status = new Label { Dock = DockStyle.Top, Height = 22,
+                                 Text = "\u2014", TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
+            results = new ListBox { Dock = DockStyle.Fill,
+                                    HorizontalScrollbar = true };
+            results.SelectedIndexChanged += delegate
+            {
+                if (results.SelectedIndex >= 0 && results.SelectedIndex < hits.Count)
+                {
+                    index = results.SelectedIndex;
+                    FocusHit(hits[index]);
+                }
+            };
+
+            Controls.Add(results);
+            Controls.Add(status);
+            Controls.Add(top);
+            AcceptButton = bFind;
+        }
+
+        static Button MakeButton(string text, int x, EventHandler click)
+        {
+            var b = new Button { Text = text, Location = new System.Drawing.Point(x, 4),
+                                 Width = 42, Height = 26 };
+            b.Click += click;
+            return b;
+        }
+
+        static EventHandler Go(Action a)
+        {
+            return delegate { a(); };
+        }
+
+        public string RunTest(string q)
+        {
+            search.Text = q;
+            DoSearch();
+            return "status=[" + status.Text + "] items=" + results.Items.Count +
+                   (results.Items.Count > 0 ? " first=[" + results.Items[0] + "]" : "");
+        }
+
+        void DoSearch()
+        {
+            string q = search.Text.Trim();
+            if (q.Length == 0) return;
+            hits = engine.Search(q, cbRegex.Checked, cbCase.Checked,
+                cbKind.SelectedItem == null ? "все" : (string)cbKind.SelectedItem);
+            results.Items.Clear();
+            foreach (Hit h in hits)
+                results.Items.Add("[" + h.kind + "] в." + h.view +
+                    " (" + h.x.ToString("0.#") + "," + h.y.ToString("0.#") + ") " +
+                    h.meta + " | " + Trim(h.text, 90));
+            status.Text = "найдено: " + hits.Count;
+            index = -1;
+            if (hits.Count > 0) { results.SelectedIndex = 0; }
+        }
+
+        void Step(int delta)
+        {
+            if (hits.Count == 0) return;
+            index = (index + delta) % hits.Count;
+            if (index < 0) index += hits.Count;
+            results.SelectedIndex = index;
+        }
+
+        void Clear()
+        {
+            hits.Clear(); index = -1;
+            results.Items.Clear();
+            status.Text = "\u2014";
+        }
+
+        void FocusHit(Hit h)
+        {
+            Engine.FocusResult d = engine.Focus(h);
+            status.Text = (index + 1) + "/" + hits.Count + "  " +
+                "выделено=" + (d.selected ? "да" : "нет") +
+                "  приближение=" + (d.zoomed ? "да" : "нет");
+        }
+
+        static string Trim(string s, int n)
+        {
+            s = s.Replace("\n", " ");
+            return s.Length <= n ? s : s.Substring(0, n) + "...";
+        }
+    }
+}
