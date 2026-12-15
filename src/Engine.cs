@@ -15,6 +15,9 @@ namespace KompasTextSearch
         public double rx = 40, ry = 40; // полуразмеры окна зума
         public string meta = "";
         public object obj = null;
+        // для таблиц: координаты найденной ячейки (0-based) и размер сетки —
+        // зумим на ячейку, а не на всю таблицу (рамка чертежа — большая таблица)
+        public int trow = -1, tcol = -1, trs = 0, tcs = 0;
     }
 
     public class Engine
@@ -271,6 +274,7 @@ namespace KompasTextSearch
                             Hit h = new Hit();
                             h.text = s.Trim(); h.kind = "таблица"; h.view = vnum; h.obj = t;
                             h.meta = "ячейка " + (r + 1) + "x" + (c + 1);
+                            h.trow = r; h.tcol = c; h.trs = nr; h.tcs = nc;
                             hits.Add(h);
                         }
                 }
@@ -503,6 +507,18 @@ namespace KompasTextSearch
             double x1, y1, x2, y2;
             if (GabRect(hit.obj, out x1, out y1, out x2, out y2))
             {
+                // Таблица: зум на найденную ячейку, а не на всю таблицу —
+                // рамка чертежа бывает огромной (на весь лист). API размеров
+                // ячеек не даёт, делим габарит пропорционально сетке r x c.
+                if (hit.trow >= 0 && hit.trs > 0 && hit.tcs > 0)
+                {
+                    double cw = (x2 - x1) / hit.tcs;
+                    double ch = (y2 - y1) / hit.trs;
+                    double cx1 = x1 + hit.tcol * cw;
+                    // строка 0 — верхняя: в координатах листа y вверх
+                    double cy2 = y2 - hit.trow * ch;
+                    x1 = cx1; x2 = cx1 + cw; y2 = cy2; y1 = cy2 - ch;
+                }
                 if (vscale > 0 && Math.Abs(vscale - 1.0) > 1e-9)
                 {
                     x1 = (x1 - vox) / vscale; y1 = (y1 - voy) / vscale;
