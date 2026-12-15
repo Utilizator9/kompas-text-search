@@ -213,7 +213,7 @@ namespace KompasTextSearch
 
         static void ShowForm(object kompas)
         {
-            if (form != null && !form.IsDisposed) { form.Activate(); return; }
+            if (form != null && !form.IsDisposed) { form.FocusQuery(); return; }
             try
             {
                 form = new SearchForm(kompas);

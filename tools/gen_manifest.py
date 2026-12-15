@@ -12,7 +12,7 @@ lib = r"C:\Users\Utilizator\kompas-3d-ai-bridge\apps\text_search\library"
 N = "\u041f\u043e\u0438\u0441\u043a \u0442\u0435\u043a\u0441\u0442\u0430"  # Поиск текста
 
 xml = ('<?xml version="1.0" encoding="utf-16"?>\r\n'
-'<application id="APP_KompasTextSearch" libName="' + N + '" title="' + N + '" '
+'<application id="APP_KompasTextSearch" title="' + N + '" '
 'icon="E001" autostart="true" showInMenu="true" '
 'iconFont="#Ascon Icons SDK Base">\r\n'
 '\r\n'
