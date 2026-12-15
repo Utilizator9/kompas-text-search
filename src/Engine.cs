@@ -492,28 +492,70 @@ namespace KompasTextSearch
                 }
             }
 
-            // зум: только если у находки есть координаты (тексты, размеры, штамп).
-            // Выноски/позиции/таблицы координат не отдают — их достаточно выделить.
-            if (!hit.hasPos) return d;
-            double rx = hit.rx, ry = hit.ry;
+            // Зум: сначала габаритный прямоугольник объекта — он есть у ВСЕХ
+            // объектов чертежа (размеры, таблицы, выноски, позиции, тексты).
+            double x1, y1, x2, y2;
+            if (GabRect(hit.obj, out x1, out y1, out x2, out y2))
+            {
+                double mx = Math.Max(12.0, (x2 - x1) * 0.30);
+                double my = Math.Max(12.0, (y2 - y1) * 0.30);
+                x1 -= mx; y1 -= my; x2 += mx; y2 += my;
+            }
+            else if (hit.hasPos)
+            {
+                x1 = hit.x - hit.rx; y1 = hit.y - hit.ry;
+                x2 = hit.x + hit.rx; y2 = hit.y + hit.ry;
+            }
+            else return d;
+
             object frames = Disp.Prop(doc, "IKompasDocument", "DocumentFrames");
             object frame = Disp.PropArg(frames, "IDocumentFrames", "Item", 0);
             if (frame == null) frame = frames;
             if (frame != null)
             {
                 object z = Disp.Meth(frame, "IDocumentFrame", "Zoom",
-                    hit.x - rx, hit.y - ry, hit.x + rx, hit.y + ry);
+                    x1, y1, x2, y2);
                 if (z != null) d.zoomed = true;
                 Disp.Meth(frame, "IDocumentFrame", "RefreshWindow");
             }
             if (!d.zoomed)
             {
                 object d2 = Disp.LCall(kompas5, "ActiveDocument2D");
-                object k = Disp.LCall(d2, "ksZoom", hit.x - rx, hit.y - ry,
-                                                  hit.x + rx, hit.y + ry);
+                object k = Disp.LCall(d2, "ksZoom", x1, y1, x2, y2);
                 try { d.zoomed = Convert.ToInt32(k) == 1; } catch (Exception) { }
             }
             return d;
+        }
+
+        // Габаритный прямоугольник объекта в координатах листа.
+        // SDK: ksDocument2D::ksGetObjGabaritRect(идентификатор объекта,
+        // ksRectParam); идентификатор — IDrawingObject.Reference,
+        // ksRectParam — KompasObject::GetParamStruct(15 = ko_RectParam),
+        // точки прямоугольника — GetpBot()/GetpTop() (x,y).
+        bool GabRect(object obj, out double x1, out double y1,
+            out double x2, out double y2)
+        {
+            x1 = y1 = x2 = y2 = 0;
+            if (obj == null) return false;
+            int refNum;
+            object rf = Disp.Prop(obj, "IDrawingObject", "Reference");
+            try { refNum = Convert.ToInt32(rf); }
+            catch (Exception) { return false; }
+            object d2 = Disp.LCall(kompas5, "ActiveDocument2D");
+            if (d2 == null) return false;
+            object rp = Disp.LCall(kompas5, "GetParamStruct", (short)15);
+            if (rp == null) return false;
+            object r = Disp.LCall(d2, "ksGetObjGabaritRect", refNum, rp);
+            try { if (Convert.ToInt32(r) != 1) return false; }
+            catch (Exception) { return false; }
+            object bot = Disp.LCall(rp, "GetpBot");
+            object top = Disp.LCall(rp, "GetpTop");
+            if (bot == null || top == null) return false;
+            double bx = ToDbl(Disp.LGet(bot, "x")), by = ToDbl(Disp.LGet(bot, "y"));
+            double tx = ToDbl(Disp.LGet(top, "x")), ty = ToDbl(Disp.LGet(top, "y"));
+            if (tx <= bx && ty <= by) return false;
+            x1 = bx; y1 = by; x2 = tx; y2 = ty;
+            return true;
         }
     }
 }

@@ -13,7 +13,7 @@ SEEDS = [
  "IDiametralDimensions","IRadialDimensions","IBreakLineDimensions","IBreakRadialDimensions",
  "ILineDimension","IDimension2D","IDimensionText","ITolerance","ITolerances",
  "IDrawingTables","IDrawingTable","ITable","ITableRange","ITableCell",
- "ISelectionManager","IDrawingObjects",
+ "ISelectionManager","IDrawingObjects","IDrawingObject",
  "ILayoutSheets","ILayoutSheet","IStamp",
  "ISpecificationDocument","ISpecificationDescriptions","ISpecificationDescription",
  "ISpecificationBaseObjects","ISpecificationBaseObject","ISpecificationColumns",
