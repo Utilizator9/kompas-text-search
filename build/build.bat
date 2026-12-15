@@ -17,4 +17,4 @@ C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /codepage:65001 
 if errorlevel 1 exit /b 1
 
 echo BUILD_OK: build\KompasTextSearch.dll  ^+ KompasTextSearch.res.dll
-echo Регистрация: python ..\tools\register.py build\KompasTextSearch.dll
+echo Регистрация: python build\register.py build\KompasTextSearch.dll
