@@ -13,20 +13,10 @@ namespace KompasTextSearch
         int index = -1;
 
         ComboBox cbQuery;
-        CheckBox cbCase, cbRegex;
-        ComboBox cbKind, cbPreset;
+        CheckBox cbCase;
+        ComboBox cbKind;
         Label status;
         ListView results;
-
-        //Presets нормоконтроля: (подпись, запрос, regex?, фильтр типа)
-        static readonly string[][] PRESETS = new string[][] {
-            new string[] { "(свой вариант)", "", "", "" },
-            new string[] { "размеры с посадкой H7", @"\\b\\d+(\.\d+)?\s*H7\\b", "1", "размеры" },
-            new string[] { "размеры с любой посадкой", @"[Ø⌀R]?\s*\d+(\.\d+)?\s*[A-Za-zА-Яа-яЁё]\d\\b", "1", "размеры" },
-            new string[] { "допуски ±", @"\d\s*±\s*\d", "1", "размеры" },
-            new string[] { "шероховатость Ra", "Ra", "0", "символы" },
-            new string[] { "радиусы R", @"R\s*\d", "1", "размеры" },
-        };
 
         public SearchForm(object kompas)
         {
@@ -36,8 +26,8 @@ namespace KompasTextSearch
             FormBorderStyle = FormBorderStyle.SizableToolWindow;
             StartPosition = FormStartPosition.Manual;
             Location = new System.Drawing.Point(300, 60);
-            ClientSize = new System.Drawing.Size(940, 320);
-            MinimumSize = new System.Drawing.Size(640, 220);
+            ClientSize = new System.Drawing.Size(800, 260);
+            MinimumSize = new System.Drawing.Size(560, 180);
             TopMost = true;
             ShowInTaskbar = false;
             KeyPreview = true;
@@ -45,58 +35,28 @@ namespace KompasTextSearch
             KeyDown += delegate(object s, KeyEventArgs e)
             { if (e.KeyCode == Keys.Escape) { Close(); e.Handled = true; } };
 
-            var top = new Panel { Dock = DockStyle.Top, Height = 64 };
+            var top = new Panel { Dock = DockStyle.Top, Height = 34 };
             var lbl = new Label { Text = "Найти:", AutoSize = true,
                                   Location = new System.Drawing.Point(6, 9) };
             cbQuery = new ComboBox { Location = new System.Drawing.Point(52, 6),
-                                     Width = 320, DropDownStyle = ComboBoxStyle.DropDown };
+                                     Width = 400, DropDownStyle = ComboBoxStyle.DropDown };
             cbQuery.KeyDown += delegate(object s, KeyEventArgs e)
             { if (e.KeyCode == Keys.Enter) { DoSearch(); e.Handled = true; } };
             cbCase = new CheckBox { Text = "регистр",
-                                    Location = new System.Drawing.Point(384, 8),
+                                    Location = new System.Drawing.Point(464, 8),
                                     AutoSize = true };
-            cbRegex = new CheckBox { Text = "regex",
-                                     Location = new System.Drawing.Point(456, 8),
-                                     AutoSize = true };
-            var bFind = MakeButton("Найти", 518, Go(delegate { DoSearch(); }));
-            bFind.Width = 64;
-            var bPrev = MakeButton("\u25c0", 588, Go(delegate { Step(-1); }));
-            bPrev.Width = 34;
-            var bNext = MakeButton("\u25b6", 626, Go(delegate { Step(1); }));
-            bNext.Width = 34;
-            var bClr  = MakeButton("\u2715", 664, Go(delegate { Clear(); }));
-            bClr.Width = 34;
-
             var lblKind = new Label { Text = "Где:", AutoSize = true,
-                                      Location = new System.Drawing.Point(6, 41) };
-            cbKind = new ComboBox { Location = new System.Drawing.Point(44, 38),
-                                    Width = 120, DropDownStyle = ComboBoxStyle.DropDownList };
+                                      Location = new System.Drawing.Point(538, 9) };
+            cbKind = new ComboBox { Location = new System.Drawing.Point(578, 6),
+                                    Width = 130, DropDownStyle = ComboBoxStyle.DropDownList };
             cbKind.Items.AddRange(new object[] { "все", "размеры", "тексты", "выноски",
                 "символы", "таблицы", "штамп", "спецификация" });
             cbKind.SelectedIndex = 0;
-            var lblPreset = new Label { Text = "Нормоконтроль:", AutoSize = true,
-                                        Location = new System.Drawing.Point(180, 41) };
-            cbPreset = new ComboBox { Location = new System.Drawing.Point(280, 38),
-                                      Width = 250, DropDownStyle = ComboBoxStyle.DropDownList };
-            foreach (string[] p in PRESETS) cbPreset.Items.Add(p[0]);
-            cbPreset.SelectedIndex = 0;
-            cbPreset.SelectedIndexChanged += delegate
-            {
-                int i = cbPreset.SelectedIndex;
-                if (i <= 0) return;
-                cbQuery.Text = PRESETS[i][1];
-                cbRegex.Checked = PRESETS[i][2] == "1";
-                int ki = cbKind.FindStringExact(PRESETS[i][3]);
-                if (ki >= 0) cbKind.SelectedIndex = ki;
-                DoSearch();
-            };
-            var bGo = MakeButton("\u21b5", 728, Go(delegate
-            { if (index >= 0 && index < hits.Count) FocusHit(hits[index]); }));
-            bGo.Location = new System.Drawing.Point(706, 4);
-            bGo.Width = 88; bGo.Text = "Перейти";
+            var bFind = MakeButton("Найти", 718, Go(delegate { DoSearch(); }));
+            bFind.Width = 64;
 
-            top.Controls.AddRange(new Control[] { lbl, cbQuery, cbCase, cbRegex,
-                bFind, bPrev, bNext, bClr, lblKind, cbKind, lblPreset, cbPreset, bGo });
+            top.Controls.AddRange(new Control[] { lbl, cbQuery, cbCase,
+                lblKind, cbKind, bFind });
 
             results = new ListView
             {
@@ -107,11 +67,11 @@ namespace KompasTextSearch
                 HideSelection = false,   // подсветка строки видна и когда фокус на КОМПАСе
                 MultiSelect = false,
             };
-            results.Columns.Add("Тип", 90);
-            results.Columns.Add("Вид", 44);
-            results.Columns.Add("Координаты", 100);
-            results.Columns.Add("Что", 130);
-            results.Columns.Add("Текст", 470);
+            results.Columns.Add("Тип", 84);
+            results.Columns.Add("Вид", 40);
+            results.Columns.Add("Координаты", 92);
+            results.Columns.Add("Что", 120);
+            results.Columns.Add("Текст", 400);
             // одиночный выбор строки — только подсветка (выделение) объекта;
             // двойной клик (или Enter) — переход: вид + масштаб
             results.SelectedIndexChanged += delegate
@@ -202,7 +162,7 @@ namespace KompasTextSearch
             string q = cbQuery.Text.Trim();
             if (q.Length == 0) return;
             RememberQuery(q);
-            hits = engine.Search(q, cbRegex.Checked, cbCase.Checked,
+            hits = engine.Search(q, false, cbCase.Checked,
                 cbKind.SelectedItem == null ? "все" : (string)cbKind.SelectedItem);
             results.BeginUpdate();
             results.Items.Clear();
