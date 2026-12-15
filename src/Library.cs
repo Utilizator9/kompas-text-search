@@ -12,11 +12,12 @@ namespace KompasTextSearch
     [Guid("D7A39E51-4C2B-4F18-9B7E-2A6C50F41B83")]
     [ProgId("KompasTextSearch.Library")]
     [ClassInterface(ClassInterfaceType.AutoDual)]
-    public class Library
+    public class Library : KompasLibrary.IKompasLibrary
     {
         static SearchForm form;
+        static object kompas7;   // объект КОМПАСа из InitLibrary
 
-        // ---------- контракт библиотеки КОМПАС ----------
+        // ---------- контракт библиотеки КОМПАС (ActiveX/API5) ----------
         [return: MarshalAs(UnmanagedType.BStr)]
         public string GetLibraryName()
         {
@@ -24,12 +25,83 @@ namespace KompasTextSearch
             return "Поиск текста";
         }
 
-        // имя для отображения (SDK: DisplayLibraryName, необязательная)
-        [return: MarshalAs(UnmanagedType.BStr)]
-        public string DisplayLibraryName()
+        // ---------- IKompasLibrary (API7; именно он даёт панель из XML-манифеста) ----------
+        // Официальный образец: SDK/Samples/CSharp -> AutomatNew/Step2
+        // (в образце ASKON индексное свойство интерфейса реализуется методом
+        //  get_IsFunctionEnable — точь-в-точь так же делаем здесь)
+        public int Version { get { return 1; } }
+        public bool get_IsFunctionEnable(
+                KompasLibrary.ksKompasLibraryFunctionEnum FunctionID)
         {
-            return "Поиск текста";
+            return true;
         }
+        public string LibraryName
+            { [return: MarshalAs(UnmanagedType.BStr)] get { return "Поиск текста"; } }
+        public string DisplayLibraryName
+            { [return: MarshalAs(UnmanagedType.BStr)] get { return "Поиск текста"; } }
+        public string LibraryHelpFile
+            { [return: MarshalAs(UnmanagedType.BStr)] get { return ""; } }
+        public int ProtectNumber { get { return 0; } }
+        public bool IsOnApplication7 { get { return false; } }
+
+        public bool InitLibrary(
+                [In, MarshalAs(UnmanagedType.IDispatch)] object ApplicationInterface)
+        {
+            kompas7 = ApplicationInterface;
+            Log("IKompasLibrary.InitLibrary");
+            return true;
+        }
+
+        bool KompasLibrary.IKompasLibrary.BeginUnloadLibrary()
+        {
+            kompas7 = null;
+            return true;
+        }
+
+        int KompasLibrary.IKompasLibrary.RunLibraryCommand(
+                [In] int Command, [In] int DemoMode)
+        {
+            Log("IKompasLibrary.RunLibraryCommand cmd=" + Command);
+            if (Command != 1) return 0;
+            object k = kompas7;
+            if (k == null)
+                try { k = Marshal.GetActiveObject("KOMPAS.Application.5"); }
+                catch (Exception) { return 0; }
+            ShowForm(k);
+            return 1;
+        }
+
+        bool KompasLibrary.IKompasLibrary.FillLibraryMenu(
+                KompasLibrary.IKompasLibraryMenu Menu)
+        {
+            Log("IKompasLibrary.FillLibraryMenu");
+            if (Menu == null) return false;
+            Menu.AddSubMenu("Поиск текста");
+            Menu.AddMenuCommand(1, "Найти текст...");
+            Menu.EndSubMenu();
+            return true;
+        }
+
+        bool KompasLibrary.IKompasLibrary.GetLibraryCommandState(
+                [In] int Command, out bool Enable, out int Checked)
+        {
+            Enable = true; Checked = 0;
+            return true;
+        }
+
+        string KompasLibrary.IKompasLibrary.GetDisableReason([In] int Command)
+        {
+            return string.Empty;
+        }
+
+        bool KompasLibrary.IKompasLibrary.FillContextPanel(object ContextPanel)
+        { return false; }
+        bool KompasLibrary.IKompasLibrary.ContextPanelStyleComboChanged(
+                string StyleComboID, int styleType, int newValue)
+        { return false; }
+        object KompasLibrary.IKompasLibrary.GetKompasConverter() { return null; }
+        bool KompasLibrary.IKompasLibrary.CreateMacroFromSample(int MacroReference)
+        { return false; }
 
         [return: MarshalAs(UnmanagedType.BStr)]
         public string ExternalMenuItem([In] short number,
