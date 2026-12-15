@@ -94,6 +94,66 @@ namespace KompasTextSearch
         [DllImport("oleaut32.dll", PreserveSig = false)]
         static extern void VariantClear(IntPtr pvarg);
 
+        // Вызов метода с выходными double*-параметрами (VT_R8|VT_BYREF).
+        // Нужен для ksSheetToView(x, y, outX, outY): обычный InvokeMember
+        // передаёт аргументы по значению и ауты теряет.
+        public static bool InvokeOut(object com, int memid, object[] inArgs,
+            int outCount, out double[] outs)
+        {
+            outs = new double[outCount];
+            if (com == null) return false;
+            int nIn = inArgs == null ? 0 : inArgs.Length;
+            int n = nIn + outCount;
+            IntPtr unk = IntPtr.Zero, pdisp = IntPtr.Zero, rgvarg = IntPtr.Zero;
+            IntPtr[] outPtrs = new IntPtr[outCount];
+            try
+            {
+                unk = Marshal.GetIUnknownForObject(com);
+                Guid g = IID_IDISPATCH;
+                if (Marshal.QueryInterface(unk, ref g, out pdisp) != 0) return false;
+                IDisp d = (IDisp)Marshal.GetTypedObjectForIUnknown(pdisp, typeof(IDisp));
+                DISPPARAMS dp = new DISPPARAMS();
+                rgvarg = Marshal.AllocHGlobal(n * VAR_SIZE);
+                // выходные: VT_BYREF на выделенные double
+                for (int i = 0; i < outCount; i++)
+                {
+                    outPtrs[i] = Marshal.AllocHGlobal(8);
+                    Marshal.WriteInt64(outPtrs[i], 0);
+                    IntPtr slot = (IntPtr)((long)rgvarg +
+                        (long)(n - 1 - (nIn + i)) * VAR_SIZE);
+                    for (int b = 0; b < VAR_SIZE; b++) Marshal.WriteByte(slot, b, 0);
+                    Marshal.WriteInt16(slot, 0x4005);      // VT_R8|VT_BYREF
+                    Marshal.WriteIntPtr(slot, 8, outPtrs[i]);
+                }
+                for (int i = 0; i < nIn; i++)
+                    Marshal.GetNativeVariantForObject(inArgs[i],
+                        (IntPtr)((long)rgvarg + (long)(n - 1 - i) * VAR_SIZE));
+                dp.rgvarg = rgvarg; dp.cArgs = n;
+                object result; Guid nullg = Guid.Empty;
+                int hr = d.Invoke(memid, ref nullg, 0, METHOD, dp,
+                    out result, IntPtr.Zero, IntPtr.Zero);
+                if (hr != 0) return false;
+                for (int i = 0; i < outCount; i++)
+                    outs[i] = BitConverter.Int64BitsToDouble(Marshal.ReadInt64(outPtrs[i]));
+                return true;
+            }
+            catch (Exception) { return false; }
+            finally
+            {
+                if (rgvarg != IntPtr.Zero)
+                {
+                    for (int i = 0; i < nIn; i++)
+                        try { VariantClear((IntPtr)((long)rgvarg + (long)i * VAR_SIZE)); }
+                        catch (Exception) { }
+                    Marshal.FreeHGlobal(rgvarg);
+                }
+                for (int i = 0; i < outCount; i++)
+                    if (outPtrs[i] != IntPtr.Zero) Marshal.FreeHGlobal(outPtrs[i]);
+                if (pdisp != IntPtr.Zero) Marshal.Release(pdisp);
+                if (unk != IntPtr.Zero) Marshal.Release(unk);
+            }
+        }
+
         public static bool TryInvoke(object com, int memid, ushort flags,
             object[] args, out object result)
         {

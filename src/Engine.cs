@@ -459,6 +459,12 @@ namespace KompasTextSearch
         }
 
         // ------- фокус -------
+        // Цепочка по документации SDK v22 (проверена на живом чертеже):
+        //  1) ksOpenView(номер) — «сделать текущим существующий вид»;
+        //  2) ksGetObjGabaritRect — габарит объекта, всегда в СК ЛИСТА;
+        //  3) ksSheetToView — «пересчитать точку из СК листа в СК ТЕКУЩЕГО
+        //     вида» (учитывает начало, масштаб и поворот вида);
+        //  4) ksZoom — рамка зума задаётся в СК вида.
         public struct FocusResult { public bool selected; public bool zoomed; public bool viewSet; }
 
         public FocusResult Focus(Hit hit)
@@ -466,6 +472,7 @@ namespace KompasTextSearch
             FocusResult d = new FocusResult();
             object doc = ActiveDoc();
             if (doc == null) return d;
+            object d2 = Disp.LCall(kompas5, "ActiveDocument2D");
 
             if (hit.obj != null && hit.kind != "штамп" && hit.kind != "спецификация")
             {
@@ -479,97 +486,106 @@ namespace KompasTextSearch
             }
             if (hit.kind == "спецификация") return d;
 
-            // текущий вид + его начало координат (габариты SDK отдаются
-            // в координатах ЛИСТА, а зум работает в координатах вида:
-            // local = sheet - (IView.X, IView.Y); делится на масштаб вида)
-            object vlm = Disp.Prop(doc, "IKompasDocument2D", "ViewsAndLayersManager");
-            object views = Disp.Prop(vlm, "IViewsAndLayersManager", "Views");
-            int vn = Disp.CountOf(views, "IViews");
-            double vox = 0, voy = 0, vscale = 0;
-            for (int i = 0; i < vn; i++)
+            // 1) текущий вид = вид находки. SDK обещает 1 при успехе, но
+            // на деле КОМПАС возвращает Reference вида (например 1073741835);
+            // 0/NULL — неудача.
+            if (hit.view >= 0 && d2 != null)
             {
-                object v = Disp.ItemOf(views, "IViews", i);
-                int num = ToInt(Disp.Prop(v, "IView", "Number"), i + 1);
-                if (num == hit.view)
-                {
-                    Disp.PSet(v, "IView", "Current", true);
-                    object back = Disp.Prop(v, "IView", "Current");
-                    try { d.viewSet = Convert.ToBoolean(back); } catch (Exception) { }
-                    vox = ToDbl(Disp.Prop(v, "IView", "X"));
-                    voy = ToDbl(Disp.Prop(v, "IView", "Y"));
-                    vscale = ToDbl(Disp.Prop(v, "IView", "Scale"));
-                    break;
-                }
+                object op = Disp.LCall(d2, "ksOpenView", hit.view);
+                try { d.viewSet = op != null && Convert.ToInt32(op) != 0; } catch (Exception) { }
             }
 
-            // Зум: сначала габаритный прямоугольник объекта — он есть у ВСЕХ
-            // объектов чертежа (размеры, таблицы, выноски, позиции, тексты).
             double x1, y1, x2, y2;
             if (GabRect(hit.obj, out x1, out y1, out x2, out y2))
             {
-                // Таблица: зум на найденную ячейку, а не на всю таблицу —
-                // рамка чертежа бывает огромной (на весь лист). API размеров
-                // ячеек не даёт, делим габарит пропорционально сетке r x c.
+                // Таблица: рамка чертежа — большая таблица на весь лист.
+                // Ищем НЕ её целиком, а найденную ячейку: делим габарит
+                // пропорционально сетке trs x tcs (размеров ячеек API не
+                // отдаёт; строка 0 — верхняя, y на листе вверх).
                 if (hit.trow >= 0 && hit.trs > 0 && hit.tcs > 0)
                 {
                     double cw = (x2 - x1) / hit.tcs;
                     double ch = (y2 - y1) / hit.trs;
                     double cx1 = x1 + hit.tcol * cw;
-                    // строка 0 — верхняя: в координатах листа y вверх
                     double cy2 = y2 - hit.trow * ch;
                     x1 = cx1; x2 = cx1 + cw; y2 = cy2; y1 = cy2 - ch;
                 }
-                if (vscale > 0 && Math.Abs(vscale - 1.0) > 1e-9)
-                {
-                    x1 = (x1 - vox) / vscale; y1 = (y1 - voy) / vscale;
-                    x2 = (x2 - vox) / vscale; y2 = (y2 - voy) / vscale;
-                }
+                // 2 СК листа -> СК текущего вида (3). Если ksOpenView не
+                // подтвердил переход, SheetToView конвертирует в СК чужого
+                // вида — тогда только ручной пересчёт через IView.X/Y/Scale.
+                double vx1, vy1, vx2, vy2;
+                if (d.viewSet &&
+                    SheetToView(d2, x1, y1, out vx1, out vy1) &&
+                    SheetToView(d2, x2, y2, out vx2, out vy2))
+                { }
                 else
                 {
-                    x1 -= vox; y1 -= voy; x2 -= vox; y2 -= voy;
+                    double vox = 0, voy = 0, vscale = 0;
+                    ViewOriginScale(doc, hit.view, out vox, out voy, out vscale);
+                    if (vscale > 0 && Math.Abs(vscale - 1.0) > 1e-9)
+                    {
+                        vx1 = (x1 - vox) / vscale; vy1 = (y1 - voy) / vscale;
+                        vx2 = (x2 - vox) / vscale; vy2 = (y2 - voy) / vscale;
+                    }
+                    else
+                    {
+                        vx1 = x1 - vox; vy1 = y1 - voy;
+                        vx2 = x2 - vox; vy2 = y2 - voy;
+                    }
                 }
-                double mx = Math.Max(12.0, (x2 - x1) * 0.30);
-                double my = Math.Max(12.0, (y2 - y1) * 0.30);
-                x1 -= mx; y1 -= my; x2 += mx; y2 += my;
-                d.zoomed = false;
-                object fr0 = Disp.Prop(doc, "IKompasDocument", "DocumentFrames");
-                object fm0 = Disp.PropArg(fr0, "IDocumentFrames", "Item", 0);
-                if (fm0 == null) fm0 = fr0;
-                if (fm0 != null)
+                double mx = Math.Max(8.0, (vx2 - vx1) * 0.30);
+                double my = Math.Max(8.0, (vy2 - vy1) * 0.30);
+                vx1 -= mx; vy1 -= my; vx2 += mx; vy2 += my;
+                if (d2 != null)
                 {
-                    object z0 = Disp.Meth(fm0, "IDocumentFrame", "Zoom", x1, y1, x2, y2);
-                    if (z0 != null) d.zoomed = true;
-                    Disp.Meth(fm0, "IDocumentFrame", "RefreshWindow");
-                }
-                if (!d.zoomed)
-                {
-                    object dz = Disp.LCall(kompas5, "ActiveDocument2D");
-                    object kz = Disp.LCall(dz, "ksZoom", x1, y1, x2, y2);
+                    object kz = Disp.LCall(d2, "ksZoom", vx1, vy1, vx2, vy2);
                     try { d.zoomed = Convert.ToInt32(kz) == 1; } catch (Exception) { }
                 }
                 return d;
             }
             if (!hit.hasPos) return d;   // нет ни габаритов, ни координат
+            // Координаты из свойств символов (штамп, стрелки вида, участки,
+            // разрезы) — уже в СК вида; зум без пересчёта.
             x1 = hit.x - hit.rx; y1 = hit.y - hit.ry;
             x2 = hit.x + hit.rx; y2 = hit.y + hit.ry;
-
-            object frames = Disp.Prop(doc, "IKompasDocument", "DocumentFrames");
-            object frame = Disp.PropArg(frames, "IDocumentFrames", "Item", 0);
-            if (frame == null) frame = frames;
-            if (frame != null)
+            if (d2 != null)
             {
-                object z = Disp.Meth(frame, "IDocumentFrame", "Zoom",
-                    x1, y1, x2, y2);
-                if (z != null) d.zoomed = true;
-                Disp.Meth(frame, "IDocumentFrame", "RefreshWindow");
-            }
-            if (!d.zoomed)
-            {
-                object d2 = Disp.LCall(kompas5, "ActiveDocument2D");
-                object k = Disp.LCall(d2, "ksZoom", x1, y1, x2, y2);
-                try { d.zoomed = Convert.ToInt32(k) == 1; } catch (Exception) { }
+                object kz = Disp.LCall(d2, "ksZoom", x1, y1, x2, y2);
+                try { d.zoomed = Convert.ToInt32(kz) == 1; } catch (Exception) { }
             }
             return d;
+        }
+
+        // ksDocument2D::ksSheetToView(x, y, outX, outY), memid 0x59 (kAPI5.tlb).
+        // СК листа -> СК ТЕКУЩЕГО вида; перед вызовом вид должен быть
+        // сделан текущим через ksOpenView.
+        bool SheetToView(object d2, double x, double y, out double vx, out double vy)
+        {
+            vx = vy = 0;
+            double[] outs;
+            if (!Disp.InvokeOut(d2, 0x59, new object[] { x, y }, 2, out outs))
+                return false;
+            vx = outs[0]; vy = outs[1];
+            return true;
+        }
+
+        void ViewOriginScale(object doc, int viewNum,
+            out double vox, out double voy, out double vscale)
+        {
+            vox = voy = vscale = 0;
+            object vlm = Disp.Prop(doc, "IKompasDocument2D", "ViewsAndLayersManager");
+            object views = Disp.Prop(vlm, "IViewsAndLayersManager", "Views");
+            int vn = Disp.CountOf(views, "IViews");
+            for (int i = 0; i < vn; i++)
+            {
+                object v = Disp.ItemOf(views, "IViews", i);
+                if (ToInt(Disp.Prop(v, "IView", "Number"), i + 1) != viewNum) continue;
+                Disp.PSet(v, "IView", "Current", true);
+                vox = ToDbl(Disp.Prop(v, "IView", "X"));
+                voy = ToDbl(Disp.Prop(v, "IView", "Y"));
+                vscale = ToDbl(Disp.Prop(v, "IView", "Scale"));
+                break;
+            }
         }
 
         // Габаритный прямоугольник объекта в координатах листа.
