@@ -41,6 +41,9 @@ namespace KompasTextSearch
             TopMost = true;
             ShowInTaskbar = false;
             KeyPreview = true;
+            // ESC закрывает окно, как в поиске КОМПАСа
+            KeyDown += delegate(object s, KeyEventArgs e)
+            { if (e.KeyCode == Keys.Escape) { Close(); e.Handled = true; } };
 
             var top = new Panel { Dock = DockStyle.Top, Height = 64 };
             var lbl = new Label { Text = "Найти:", AutoSize = true,
@@ -153,6 +156,21 @@ namespace KompasTextSearch
         static EventHandler Go(Action a)
         {
             return delegate { a(); };
+        }
+
+        // «приклеенное» поведение: при показе — фокус сразу в строку поиска,
+        // текст запроса выделяется целиком (можно сразу печатать поверх)
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            FocusQuery();
+        }
+        public void FocusQuery()
+        {
+            Activate();
+            cbQuery.Focus();
+            int n = cbQuery.Text.Length;
+            if (n > 0) { cbQuery.SelectionStart = 0; cbQuery.SelectionLength = n; }
         }
 
         public string RunTest(string q)
