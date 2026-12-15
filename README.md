@@ -16,14 +16,12 @@
 
 ## Установка
 
-Сборка идёт в `build\` (или рабочий `deploy\`), установка — штатным местом
-сторонних приложений КОМПАСа:
+Сборка идёт в `build\` (рабочая копия — `deploy\`). Установка — вручную:
+скопировать 4 файла в штатное место приложений КОМПАСа
 
-    powershell -NoProfile -ExecutionPolicy Bypass -File tools\install_libs.ps1
-
-Скрипт с UAC копирует 4 файла (`KompasTextSearch.dll`, `KompasTextSearch.res.dll`,
-`KompasTextSearch.xml`, `KompasLibrary.dll`) в
-`C:\Program Files\ASCON\KOMPAS-3D v22\Libs\TextSearch\`.
+    C:\Program Files\ASCON\KOMPAS-3D v22\Libs\TextSearch
+а именно: `KompasTextSearch.dll`, `KompasTextSearch.res.dll`,
+`KompasTextSearch.xml`, `KompasLibrary.dll` (interop обязателен рядом).
 Реестровая регистрация (`toolsegister.py`, HKCU, без администратора)
 смотрит именно туда.
 
