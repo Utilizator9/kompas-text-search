@@ -475,10 +475,13 @@ namespace KompasTextSearch
             }
             if (hit.kind == "спецификация") return d;
 
-            // текущий вид
+            // текущий вид + его начало координат (габариты SDK отдаются
+            // в координатах ЛИСТА, а зум работает в координатах вида:
+            // local = sheet - (IView.X, IView.Y); делится на масштаб вида)
             object vlm = Disp.Prop(doc, "IKompasDocument2D", "ViewsAndLayersManager");
             object views = Disp.Prop(vlm, "IViewsAndLayersManager", "Views");
             int vn = Disp.CountOf(views, "IViews");
+            double vox = 0, voy = 0, vscale = 0;
             for (int i = 0; i < vn; i++)
             {
                 object v = Disp.ItemOf(views, "IViews", i);
@@ -488,6 +491,9 @@ namespace KompasTextSearch
                     Disp.PSet(v, "IView", "Current", true);
                     object back = Disp.Prop(v, "IView", "Current");
                     try { d.viewSet = Convert.ToBoolean(back); } catch (Exception) { }
+                    vox = ToDbl(Disp.Prop(v, "IView", "X"));
+                    voy = ToDbl(Disp.Prop(v, "IView", "Y"));
+                    vscale = ToDbl(Disp.Prop(v, "IView", "Scale"));
                     break;
                 }
             }
@@ -497,16 +503,39 @@ namespace KompasTextSearch
             double x1, y1, x2, y2;
             if (GabRect(hit.obj, out x1, out y1, out x2, out y2))
             {
+                if (vscale > 0 && Math.Abs(vscale - 1.0) > 1e-9)
+                {
+                    x1 = (x1 - vox) / vscale; y1 = (y1 - voy) / vscale;
+                    x2 = (x2 - vox) / vscale; y2 = (y2 - voy) / vscale;
+                }
+                else
+                {
+                    x1 -= vox; y1 -= voy; x2 -= vox; y2 -= voy;
+                }
                 double mx = Math.Max(12.0, (x2 - x1) * 0.30);
                 double my = Math.Max(12.0, (y2 - y1) * 0.30);
                 x1 -= mx; y1 -= my; x2 += mx; y2 += my;
+                d.zoomed = false;
+                object fr0 = Disp.Prop(doc, "IKompasDocument", "DocumentFrames");
+                object fm0 = Disp.PropArg(fr0, "IDocumentFrames", "Item", 0);
+                if (fm0 == null) fm0 = fr0;
+                if (fm0 != null)
+                {
+                    object z0 = Disp.Meth(fm0, "IDocumentFrame", "Zoom", x1, y1, x2, y2);
+                    if (z0 != null) d.zoomed = true;
+                    Disp.Meth(fm0, "IDocumentFrame", "RefreshWindow");
+                }
+                if (!d.zoomed)
+                {
+                    object dz = Disp.LCall(kompas5, "ActiveDocument2D");
+                    object kz = Disp.LCall(dz, "ksZoom", x1, y1, x2, y2);
+                    try { d.zoomed = Convert.ToInt32(kz) == 1; } catch (Exception) { }
+                }
+                return d;
             }
-            else if (hit.hasPos)
-            {
-                x1 = hit.x - hit.rx; y1 = hit.y - hit.ry;
-                x2 = hit.x + hit.rx; y2 = hit.y + hit.ry;
-            }
-            else return d;
+            if (!hit.hasPos) return d;   // нет ни габаритов, ни координат
+            x1 = hit.x - hit.rx; y1 = hit.y - hit.ry;
+            x2 = hit.x + hit.rx; y2 = hit.y + hit.ry;
 
             object frames = Disp.Prop(doc, "IKompasDocument", "DocumentFrames");
             object frame = Disp.PropArg(frames, "IDocumentFrames", "Item", 0);
