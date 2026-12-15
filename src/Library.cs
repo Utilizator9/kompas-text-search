@@ -20,6 +20,7 @@ namespace KompasTextSearch
         [return: MarshalAs(UnmanagedType.BStr)]
         public string GetLibraryName()
         {
+            Log("GetLibraryName (attach)");
             return "Поиск текста (чертёж/спецификация)";
         }
 
@@ -31,6 +32,7 @@ namespace KompasTextSearch
             itemType = 1;                                  // MENUITEM
             if (number == 1) { command = 1; return "Поиск текста..."; }
             if (number == 2) { command = -1; itemType = 3; return ""; } // ENDMENU
+            Log("ExternalMenuItem number=" + number);
             return "";
         }
 
@@ -42,41 +44,62 @@ namespace KompasTextSearch
         }
 
         // ---------- панель инструментов библиотеки (SDK ActiveX) ----------
+        // Диагностика: пишем все вызовы контракта в %TEMP%\kts_panel.log
+        internal static void Log(string s)
+        {
+            try
+            {
+                string p = System.IO.Path.Combine(
+                    System.IO.Path.GetTempPath(), "kts_panel.log");
+                System.IO.File.AppendAllText(p,
+                    DateTime.Now.ToString("HH:mm:ss.fff") + "  " + s + "\r\n");
+            }
+            catch (Exception) { }
+        }
+
         // Идентификатор панели берется из ресурсов модуля (panel.res, ID=30000).
         public int ExternalGetToolBarId([In] short barType, [In] short index)
         {
             // barType: 1 = обычная инструментальная панель, 0 = компактная.
-            if (barType == 1 && index == 0) return 30000;
-            return -1;
+            int r = (barType == 1 && index == 0) ? 30000 : -1;
+            Log("ExternalGetToolBarId barType=" + barType + " index=" + index +
+                " -> " + r);
+            return r;
         }
 
         [return: MarshalAs(UnmanagedType.Struct)]
         public object ExternalGetResourceModule()
         {
             // native-DLL с ресурсами панели (RCDATA состава + имя), лежит рядом со сборкой
+            string res = null;
             try
             {
                 string dir = System.IO.Path.GetDirectoryName(
                     System.Reflection.Assembly.GetExecutingAssembly().Location);
-                string res = System.IO.Path.Combine(dir, "KompasTextSearch.res.dll");
-                if (System.IO.File.Exists(res)) return res;
+                res = System.IO.Path.Combine(dir, "KompasTextSearch.res.dll");
+                if (!System.IO.File.Exists(res))
+                    res = System.Reflection.Assembly.GetExecutingAssembly().Location;
             }
             catch (Exception) { }
-            return System.Reflection.Assembly.GetExecutingAssembly().Location;
+            Log("ExternalGetResourceModule -> " + res);
+            return res;
         }
 
         // значок кнопки команды: КОМПАС может вызвать одну из этих перегрузок
         public int ExternalGetImage([In] short command)
         {
+            Log("ExternalGetImage(cmd) " + command);
             return MakeIcon(command);
         }
         public int ExternalGetImage([In] short command, [In] int enableDelete)
         {
+            Log("ExternalGetImage(cmd,i) " + command + " del=" + enableDelete);
             return MakeIcon(command);
         }
         public int ExternalGetImage([In] short command, [In, Out] ref short enableDelete)
         {
             enableDelete = 1; // пусть КОМПАС сам освобождает созданный HBITMAP
+            Log("ExternalGetImage(cmd,ref) " + command);
             return MakeIcon(command);
         }
 

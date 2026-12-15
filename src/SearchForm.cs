@@ -56,9 +56,13 @@ namespace KompasTextSearch
                                      Location = new System.Drawing.Point(456, 8),
                                      AutoSize = true };
             var bFind = MakeButton("Найти", 518, Go(delegate { DoSearch(); }));
-            var bPrev = MakeButton("\u25c0", 590, Go(delegate { Step(-1); }));
-            var bNext = MakeButton("\u25b6", 636, Go(delegate { Step(1); }));
-            var bClr  = MakeButton("\u2715", 682, Go(delegate { Clear(); }));
+            bFind.Width = 64;
+            var bPrev = MakeButton("\u25c0", 588, Go(delegate { Step(-1); }));
+            bPrev.Width = 34;
+            var bNext = MakeButton("\u25b6", 626, Go(delegate { Step(1); }));
+            bNext.Width = 34;
+            var bClr  = MakeButton("\u2715", 664, Go(delegate { Clear(); }));
+            bClr.Width = 34;
 
             var lblKind = new Label { Text = "Где:", AutoSize = true,
                                       Location = new System.Drawing.Point(6, 41) };
@@ -85,7 +89,8 @@ namespace KompasTextSearch
             };
             var bGo = MakeButton("\u21b5", 728, Go(delegate
             { if (index >= 0 && index < hits.Count) FocusHit(hits[index]); }));
-            bGo.Width = 60; bGo.Text = "Перейти";
+            bGo.Location = new System.Drawing.Point(706, 4);
+            bGo.Width = 88; bGo.Text = "Перейти";
 
             top.Controls.AddRange(new Control[] { lbl, cbQuery, cbCase, cbRegex,
                 bFind, bPrev, bNext, bClr, lblKind, cbKind, lblPreset, cbPreset, bGo });
