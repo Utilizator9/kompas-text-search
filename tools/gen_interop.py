@@ -227,7 +227,7 @@ for seed in SEEDS:
     generated.append("%s: %d слотов, dual=%s, base=%s" % (seed, slots, dual, base))
 
 out.write("}\n")
-open(r"C:\Users\Utilizator\kompas-3d-ai-bridge\apps\text_search\library\InteropKompas.cs",
+open(r"D:\С#\kompas-text-search\deploy\InteropKompas.cs",
      "w", encoding="utf-8").write(out.getvalue())
 print("generated:", len(generated))
 for g in generated: print(" ", g)

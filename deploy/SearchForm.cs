@@ -1,0 +1,226 @@
+// Форма поиска — создаётся из ExternalRunCommand (команда 1).
+// Одиночный выбор строки — подсветка объекта; двойной клик/Enter — переход с зумом.
+using System;
+using System.Collections.Generic;
+using System.Windows.Forms;
+
+namespace KompasTextSearch
+{
+    public class SearchForm : Form
+    {
+        Engine engine;
+        List<Hit> hits = new List<Hit>();
+        int index = -1;
+
+        ComboBox cbQuery;
+        CheckBox cbCase;
+        ComboBox cbKind;
+        Label status;
+        ListView results;
+
+        public SearchForm(object kompas)
+        {
+            engine = new Engine(kompas);
+
+            Text = "Поиск текста";
+            FormBorderStyle = FormBorderStyle.SizableToolWindow;
+            StartPosition = FormStartPosition.Manual;
+            Location = new System.Drawing.Point(300, 60);
+            ClientSize = new System.Drawing.Size(800, 260);
+            MinimumSize = new System.Drawing.Size(560, 180);
+            TopMost = true;
+            ShowInTaskbar = false;
+            KeyPreview = true;
+            // ESC закрывает окно, как в поиске КОМПАСа
+            KeyDown += delegate(object s, KeyEventArgs e)
+            { if (e.KeyCode == Keys.Escape) { Close(); e.Handled = true; } };
+
+            var top = new Panel { Dock = DockStyle.Top, Height = 34 };
+            var lbl = new Label { Text = "Найти:", AutoSize = true,
+                                  Location = new System.Drawing.Point(6, 9) };
+            cbQuery = new ComboBox { Location = new System.Drawing.Point(52, 6),
+                                     Width = 400, DropDownStyle = ComboBoxStyle.DropDown };
+            cbQuery.KeyDown += delegate(object s, KeyEventArgs e)
+            { if (e.KeyCode == Keys.Enter) { DoSearch(); e.Handled = true; } };
+            cbCase = new CheckBox { Text = "регистр",
+                                    Location = new System.Drawing.Point(464, 8),
+                                    AutoSize = true };
+            var lblKind = new Label { Text = "Где:", AutoSize = true,
+                                      Location = new System.Drawing.Point(538, 9) };
+            cbKind = new ComboBox { Location = new System.Drawing.Point(578, 6),
+                                    Width = 130, DropDownStyle = ComboBoxStyle.DropDownList };
+            cbKind.Items.AddRange(new object[] { "все", "размеры", "тексты", "выноски",
+                "символы", "таблицы", "штамп", "спецификация" });
+            cbKind.SelectedIndex = 0;
+            var bFind = MakeButton("Найти", 718, Go(delegate { DoSearch(); }));
+            bFind.Width = 64;
+
+            top.Controls.AddRange(new Control[] { lbl, cbQuery, cbCase,
+                lblKind, cbKind, bFind });
+
+            results = new ListView
+            {
+                Dock = DockStyle.Fill,
+                View = View.Details,
+                FullRowSelect = true,
+                GridLines = true,
+                HideSelection = false,   // подсветка строки видна и когда фокус на КОМПАСе
+                MultiSelect = false,
+            };
+            results.Columns.Add("Тип", 84);
+            results.Columns.Add("Вид", 40);
+            results.Columns.Add("Координаты", 92);
+            results.Columns.Add("Что", 120);
+            results.Columns.Add("Текст", 400);
+            // одиночный выбор строки — только подсветка (выделение) объекта;
+            // двойной клик (или Enter) — переход: вид + масштаб
+            results.SelectedIndexChanged += delegate
+            {
+                if (results.SelectedIndices.Count == 0) return;
+                index = results.SelectedIndices[0];
+                if (index < hits.Count) Highlight(hits[index]);
+            };
+            results.MouseDoubleClick += delegate
+            {
+                if (index >= 0 && index < hits.Count) FocusHit(hits[index]);
+            };
+
+            KeyDown += delegate(object s, KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.F3) { Step(e.Shift ? -1 : 1); e.Handled = true; }
+                else if (e.KeyCode == Keys.Enter && results.Focused)
+                {
+                    if (index >= 0 && index < hits.Count) FocusHit(hits[index]);
+                    e.Handled = true;
+                }
+            };
+
+            status = new Label { Dock = DockStyle.Bottom, Height = 22,
+                                 Text = "\u2014",
+                                 TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
+
+            Controls.Add(results);
+            Controls.Add(status);
+            Controls.Add(top);
+            AcceptButton = bFind;
+        }
+
+        static Button MakeButton(string text, int x, EventHandler click)
+        {
+            var b = new Button { Text = text, Location = new System.Drawing.Point(x, 4),
+                                 Width = 42, Height = 26 };
+            b.Click += click;
+            return b;
+        }
+
+        static EventHandler Go(Action a)
+        {
+            return delegate { a(); };
+        }
+
+        // «приклеенное» поведение: при показе — фокус сразу в строку поиска,
+        // текст запроса выделяется целиком (можно сразу печатать поверх)
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            FocusQuery();
+        }
+        public void FocusQuery()
+        {
+            Activate();
+            cbQuery.Focus();
+            int n = cbQuery.Text.Length;
+            if (n > 0) { cbQuery.SelectionStart = 0; cbQuery.SelectionLength = n; }
+        }
+
+        public string RunTest(string q)
+        {
+            cbQuery.Text = q;
+            DoSearch();
+            string first = "";
+            if (results.Items.Count > 0)
+            {
+                ListViewItem it = results.Items[0];
+                string[] cells = new string[it.SubItems.Count];
+                for (int i = 0; i < it.SubItems.Count; i++) cells[i] = it.SubItems[i].Text;
+                first = " first=[" + string.Join(" | ", cells) + "]";
+            }
+            return "status=[" + status.Text + "] items=" + results.Items.Count + first;
+        }
+
+        void RememberQuery(string q)
+        {
+            for (int i = cbQuery.Items.Count - 1; i >= 0; i--)
+                if (q.Equals(cbQuery.Items[i] as string)) cbQuery.Items.RemoveAt(i);
+            cbQuery.Items.Insert(0, q);
+            while (cbQuery.Items.Count > 15)
+                cbQuery.Items.RemoveAt(cbQuery.Items.Count - 1);
+        }
+
+        void DoSearch()
+        {
+            string q = cbQuery.Text.Trim();
+            if (q.Length == 0) return;
+            RememberQuery(q);
+            hits = engine.Search(q, false, cbCase.Checked,
+                cbKind.SelectedItem == null ? "все" : (string)cbKind.SelectedItem);
+            results.BeginUpdate();
+            results.Items.Clear();
+            foreach (Hit h in hits)
+            {
+                var it = new ListViewItem(h.kind);
+                it.SubItems.Add("в." + h.view);
+                it.SubItems.Add("(" + h.x.ToString("0.#") + "," + h.y.ToString("0.#") + ")");
+                it.SubItems.Add(h.meta);
+                it.SubItems.Add(Trim(h.text, 90));
+                results.Items.Add(it);
+            }
+            results.EndUpdate();
+            status.Text = "найдено: " + hits.Count +
+                "  (клик — подсветка, двойной клик/Enter — перейти)";
+            index = -1;
+            if (hits.Count > 0) results.Items[0].Selected = true;
+        }
+
+        void Step(int delta)
+        {
+            if (hits.Count == 0) return;
+            index = (index + delta) % hits.Count;
+            if (index < 0) index += hits.Count;
+            results.BeginUpdate();
+            results.Items[index].Selected = true;
+            results.Items[index].EnsureVisible();
+            results.EndUpdate();
+        }
+
+        void Clear()
+        {
+            hits.Clear(); index = -1;
+            results.Items.Clear();
+            status.Text = "\u2014";
+        }
+
+        void Highlight(Hit h)
+        {
+            bool sel = engine.SelectHit(h);
+            status.Text = (index + 1) + "/" + hits.Count + "  " +
+                (h.kind == "штамп" ? "выделение недоступно"
+                                   : "выделено=" + (sel ? "да" : "нет")) +
+                "  (двойной клик / Enter — перейти)";
+        }
+
+        void FocusHit(Hit h)
+        {
+            Engine.FocusResult d = engine.Focus(h);
+            status.Text = (index + 1) + "/" + hits.Count + "  " +
+                "выделено=" + (d.selected ? "да" : "нет") +
+                "  приближение=" + (d.zoomed ? "да" : "нет");
+        }
+
+        static string Trim(string s, int n)
+        {
+            s = s.Replace("\n", " ");
+            return s.Length <= n ? s : s.Substring(0, n) + "...";
+        }
+    }
+}

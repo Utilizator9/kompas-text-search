@@ -7,7 +7,7 @@ import os, sys
 sys.stdout.reconfigure(encoding="utf-8")
 
 APP_ID = "APP_KompasTextSearch"
-DLL = r"C:\Users\Utilizator\kompas-3d-ai-bridge\apps\text_search\library\KompasTextSearch.dll"
+DLL = r"D:\С#\kompas-text-search\deploy\KompasTextSearch.dll"
 
 cfg = os.path.join(os.environ["APPDATA"], "ASCON", "KOMPAS-3D", "22", "UI_AppPaths.config")
 print("cfg:", cfg)
