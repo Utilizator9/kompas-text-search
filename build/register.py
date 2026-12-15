@@ -13,7 +13,7 @@ ASM = "KompasTextSearch, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
 CLASS = "KompasTextSearch.Library"
 
 DLL = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "C:\Program Files\ASCON\KOMPAS-3D v22\Libs\TextSearch", "KompasTextSearch.dll")
+    os.path.dirname(os.path.abspath(__file__)), r"C:\Program Files\ASCON\KOMPAS-3D v22\Libs\TextSearch", "KompasTextSearch.dll")
 DLL = os.path.abspath(DLL)
 if not os.path.exists(DLL):
     sys.exit("DLL не найден: " + DLL)
