@@ -21,7 +21,14 @@ namespace KompasTextSearch
         public string GetLibraryName()
         {
             Log("GetLibraryName (attach)");
-            return "Поиск текста (чертёж/спецификация)";
+            return "Поиск текста";
+        }
+
+        // имя для отображения (SDK: DisplayLibraryName, необязательная)
+        [return: MarshalAs(UnmanagedType.BStr)]
+        public string DisplayLibraryName()
+        {
+            return "Поиск текста";
         }
 
         [return: MarshalAs(UnmanagedType.BStr)]
