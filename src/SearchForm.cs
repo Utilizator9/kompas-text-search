@@ -1,4 +1,5 @@
-// Строка поиска — форма без модульности; создаётся из ExternalRunCommand.
+// Форма поиска — создаётся из ExternalRunCommand (команда 1).
+// Одиночный выбор строки — подсветка объекта; двойной клик/Enter — переход с зумом.
 using System;
 using System.Collections.Generic;
 using System.Windows.Forms;
@@ -11,17 +12,17 @@ namespace KompasTextSearch
         List<Hit> hits = new List<Hit>();
         int index = -1;
 
-        TextBox search;
+        ComboBox cbQuery;
         CheckBox cbCase, cbRegex;
         ComboBox cbKind, cbPreset;
         Label status;
-        ListBox results;
+        ListView results;
 
         //Presets нормоконтроля: (подпись, запрос, regex?, фильтр типа)
         static readonly string[][] PRESETS = new string[][] {
             new string[] { "(свой вариант)", "", "", "" },
-            new string[] { "размеры с посадкой H7", @"\b\d+(\.\d+)?\s*H7\b", "1", "размеры" },
-            new string[] { "размеры с любой посадкой", @"[Ø⌀R]?\s*\d+(\.\d+)?\s*[A-Za-zА-Яа-яЁё]\d\b", "1", "размеры" },
+            new string[] { "размеры с посадкой H7", @"\\b\\d+(\.\d+)?\s*H7\\b", "1", "размеры" },
+            new string[] { "размеры с любой посадкой", @"[Ø⌀R]?\s*\d+(\.\d+)?\s*[A-Za-zА-Яа-яЁё]\d\\b", "1", "размеры" },
             new string[] { "допуски ±", @"\d\s*±\s*\d", "1", "размеры" },
             new string[] { "шероховатость Ra", "Ra", "0", "символы" },
             new string[] { "радиусы R", @"R\s*\d", "1", "размеры" },
@@ -35,17 +36,19 @@ namespace KompasTextSearch
             FormBorderStyle = FormBorderStyle.SizableToolWindow;
             StartPosition = FormStartPosition.Manual;
             Location = new System.Drawing.Point(300, 60);
-            ClientSize = new System.Drawing.Size(900, 260);
+            ClientSize = new System.Drawing.Size(940, 320);
+            MinimumSize = new System.Drawing.Size(640, 220);
             TopMost = true;
             ShowInTaskbar = false;
+            KeyPreview = true;
 
-        var top = new Panel { Dock = DockStyle.Top, Height = 64 };
+            var top = new Panel { Dock = DockStyle.Top, Height = 64 };
             var lbl = new Label { Text = "Найти:", AutoSize = true,
                                   Location = new System.Drawing.Point(6, 9) };
-            search = new TextBox { Location = new System.Drawing.Point(52, 6),
-                                   Width = 320 };
-            search.KeyDown += delegate(object s, KeyEventArgs e)
-            { if (e.KeyCode == Keys.Enter) DoSearch(); };
+            cbQuery = new ComboBox { Location = new System.Drawing.Point(52, 6),
+                                     Width = 320, DropDownStyle = ComboBoxStyle.DropDown };
+            cbQuery.KeyDown += delegate(object s, KeyEventArgs e)
+            { if (e.KeyCode == Keys.Enter) { DoSearch(); e.Handled = true; } };
             cbCase = new CheckBox { Text = "регистр",
                                     Location = new System.Drawing.Point(384, 8),
                                     AutoSize = true };
@@ -74,41 +77,59 @@ namespace KompasTextSearch
             {
                 int i = cbPreset.SelectedIndex;
                 if (i <= 0) return;
-                search.Text = PRESETS[i][1];
+                cbQuery.Text = PRESETS[i][1];
                 cbRegex.Checked = PRESETS[i][2] == "1";
                 int ki = cbKind.FindStringExact(PRESETS[i][3]);
                 if (ki >= 0) cbKind.SelectedIndex = ki;
                 DoSearch();
             };
+            var bGo = MakeButton("\u21b5", 728, Go(delegate
+            { if (index >= 0 && index < hits.Count) FocusHit(hits[index]); }));
+            bGo.Width = 60; bGo.Text = "Перейти";
 
-            top.Controls.AddRange(new Control[] { lbl, search, cbCase, cbRegex,
-                bFind, bPrev, bNext, bClr, lblKind, cbKind, lblPreset, cbPreset });
+            top.Controls.AddRange(new Control[] { lbl, cbQuery, cbCase, cbRegex,
+                bFind, bPrev, bNext, bClr, lblKind, cbKind, lblPreset, cbPreset, bGo });
 
-            status = new Label { Dock = DockStyle.Top, Height = 22,
-                                 Text = "\u2014", TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
-            results = new ListBox { Dock = DockStyle.Fill,
-                                    HorizontalScrollbar = true };
+            results = new ListView
+            {
+                Dock = DockStyle.Fill,
+                View = View.Details,
+                FullRowSelect = true,
+                GridLines = true,
+                HideSelection = false,   // подсветка строки видна и когда фокус на КОМПАСе
+                MultiSelect = false,
+            };
+            results.Columns.Add("Тип", 90);
+            results.Columns.Add("Вид", 44);
+            results.Columns.Add("Координаты", 100);
+            results.Columns.Add("Что", 130);
+            results.Columns.Add("Текст", 470);
             // одиночный выбор строки — только подсветка (выделение) объекта;
             // двойной клик (или Enter) — переход: вид + масштаб
             results.SelectedIndexChanged += delegate
             {
-                if (results.SelectedIndex >= 0 && results.SelectedIndex < hits.Count)
-                {
-                    index = results.SelectedIndex;
-                    Highlight(hits[index]);
-                }
+                if (results.SelectedIndices.Count == 0) return;
+                index = results.SelectedIndices[0];
+                if (index < hits.Count) Highlight(hits[index]);
             };
             results.MouseDoubleClick += delegate
             {
                 if (index >= 0 && index < hits.Count) FocusHit(hits[index]);
             };
-            results.KeyDown += delegate(object s, KeyEventArgs e)
-            { if (e.KeyCode == Keys.Enter) e.Handled = true; };
-            results.KeyPress += delegate(object s, KeyPressEventArgs e)
+
+            KeyDown += delegate(object s, KeyEventArgs e)
             {
-                if (e.KeyChar == '\r' && index >= 0 && index < hits.Count)
-                { FocusHit(hits[index]); e.Handled = true; }
+                if (e.KeyCode == Keys.F3) { Step(e.Shift ? -1 : 1); e.Handled = true; }
+                else if (e.KeyCode == Keys.Enter && results.Focused)
+                {
+                    if (index >= 0 && index < hits.Count) FocusHit(hits[index]);
+                    e.Handled = true;
+                }
             };
+
+            status = new Label { Dock = DockStyle.Bottom, Height = 22,
+                                 Text = "\u2014",
+                                 TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
 
             Controls.Add(results);
             Controls.Add(status);
@@ -131,26 +152,51 @@ namespace KompasTextSearch
 
         public string RunTest(string q)
         {
-            search.Text = q;
+            cbQuery.Text = q;
             DoSearch();
-            return "status=[" + status.Text + "] items=" + results.Items.Count +
-                   (results.Items.Count > 0 ? " first=[" + results.Items[0] + "]" : "");
+            string first = "";
+            if (results.Items.Count > 0)
+            {
+                ListViewItem it = results.Items[0];
+                string[] cells = new string[it.SubItems.Count];
+                for (int i = 0; i < it.SubItems.Count; i++) cells[i] = it.SubItems[i].Text;
+                first = " first=[" + string.Join(" | ", cells) + "]";
+            }
+            return "status=[" + status.Text + "] items=" + results.Items.Count + first;
+        }
+
+        void RememberQuery(string q)
+        {
+            for (int i = cbQuery.Items.Count - 1; i >= 0; i--)
+                if (q.Equals(cbQuery.Items[i] as string)) cbQuery.Items.RemoveAt(i);
+            cbQuery.Items.Insert(0, q);
+            while (cbQuery.Items.Count > 15)
+                cbQuery.Items.RemoveAt(cbQuery.Items.Count - 1);
         }
 
         void DoSearch()
         {
-            string q = search.Text.Trim();
+            string q = cbQuery.Text.Trim();
             if (q.Length == 0) return;
+            RememberQuery(q);
             hits = engine.Search(q, cbRegex.Checked, cbCase.Checked,
                 cbKind.SelectedItem == null ? "все" : (string)cbKind.SelectedItem);
+            results.BeginUpdate();
             results.Items.Clear();
             foreach (Hit h in hits)
-                results.Items.Add("[" + h.kind + "] в." + h.view +
-                    " (" + h.x.ToString("0.#") + "," + h.y.ToString("0.#") + ") " +
-                    h.meta + " | " + Trim(h.text, 90));
-            status.Text = "найдено: " + hits.Count;
+            {
+                var it = new ListViewItem(h.kind);
+                it.SubItems.Add("в." + h.view);
+                it.SubItems.Add("(" + h.x.ToString("0.#") + "," + h.y.ToString("0.#") + ")");
+                it.SubItems.Add(h.meta);
+                it.SubItems.Add(Trim(h.text, 90));
+                results.Items.Add(it);
+            }
+            results.EndUpdate();
+            status.Text = "найдено: " + hits.Count +
+                "  (клик — подсветка, двойной клик/Enter — перейти)";
             index = -1;
-            if (hits.Count > 0) { results.SelectedIndex = 0; }
+            if (hits.Count > 0) results.Items[0].Selected = true;
         }
 
         void Step(int delta)
@@ -158,7 +204,10 @@ namespace KompasTextSearch
             if (hits.Count == 0) return;
             index = (index + delta) % hits.Count;
             if (index < 0) index += hits.Count;
-            results.SelectedIndex = index;
+            results.BeginUpdate();
+            results.Items[index].Selected = true;
+            results.Items[index].EnsureVisible();
+            results.EndUpdate();
         }
 
         void Clear()
