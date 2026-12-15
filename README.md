@@ -14,6 +14,19 @@
   запоминает историю (15 запросов), пресеты «Нормоконтроль» подставляют
   готовый regex и фильтр типа.
 
+## Установка
+
+Сборка идёт в `build\` (или рабочий `deploy\`), установка — штатным местом
+сторонних приложений КОМПАСа:
+
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools\install_libs.ps1
+
+Скрипт с UAC копирует 4 файла (`KompasTextSearch.dll`, `KompasTextSearch.res.dll`,
+`KompasTextSearch.xml`, `KompasLibrary.dll`) в
+`C:\Program Files\ASCON\KOMPAS-3D v22\Libs\TextSearch\`.
+Реестровая регистрация (`toolsegister.py`, HKCU, без администратора)
+смотрит именно туда.
+
 ## Что ищет (15.12)
 | Тип находки | Откуда читается текст | Наведение |
 |---|---|---|
