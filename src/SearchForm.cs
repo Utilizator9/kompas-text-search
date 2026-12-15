@@ -88,13 +88,26 @@ namespace KompasTextSearch
                                  Text = "\u2014", TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
             results = new ListBox { Dock = DockStyle.Fill,
                                     HorizontalScrollbar = true };
+            // одиночный выбор строки — только подсветка (выделение) объекта;
+            // двойной клик (или Enter) — переход: вид + масштаб
             results.SelectedIndexChanged += delegate
             {
                 if (results.SelectedIndex >= 0 && results.SelectedIndex < hits.Count)
                 {
                     index = results.SelectedIndex;
-                    FocusHit(hits[index]);
+                    Highlight(hits[index]);
                 }
+            };
+            results.MouseDoubleClick += delegate
+            {
+                if (index >= 0 && index < hits.Count) FocusHit(hits[index]);
+            };
+            results.KeyDown += delegate(object s, KeyEventArgs e)
+            { if (e.KeyCode == Keys.Enter) e.Handled = true; };
+            results.KeyPress += delegate(object s, KeyPressEventArgs e)
+            {
+                if (e.KeyChar == '\r' && index >= 0 && index < hits.Count)
+                { FocusHit(hits[index]); e.Handled = true; }
             };
 
             Controls.Add(results);
@@ -153,6 +166,15 @@ namespace KompasTextSearch
             hits.Clear(); index = -1;
             results.Items.Clear();
             status.Text = "\u2014";
+        }
+
+        void Highlight(Hit h)
+        {
+            bool sel = engine.SelectHit(h);
+            status.Text = (index + 1) + "/" + hits.Count + "  " +
+                (h.kind == "штамп" ? "выделение недоступно"
+                                   : "выделено=" + (sel ? "да" : "нет")) +
+                "  (двойной клик / Enter — перейти)";
         }
 
         void FocusHit(Hit h)

@@ -467,6 +467,25 @@ namespace KompasTextSearch
         //  4) ksZoom — рамка зума задаётся в СК вида.
         public struct FocusResult { public bool selected; public bool zoomed; public bool viewSet; }
 
+        // Выделение (подсветка) объекта находки в КОМПАСе — без зума.
+        // Вид тоже переключаем (ksOpenView), иначе подсветка чужого вида
+        // не видна на экране; масштаб при этом не меняется.
+        public bool SelectHit(Hit hit)
+        {
+            if (hit.obj == null || hit.kind == "штамп" || hit.kind == "спецификация")
+                return false;
+            object doc = ActiveDoc();
+            if (doc == null) return false;
+            object d2 = Disp.LCall(kompas5, "ActiveDocument2D");
+            if (d2 != null && hit.view >= 0)
+                Disp.LCall(d2, "ksOpenView", hit.view);
+            object sm = Disp.Prop(doc, "IKompasDocument2D1", "SelectionManager");
+            if (sm == null) return false;
+            Disp.Meth(sm, "ISelectionManager", "UnselectAll");
+            object r = Disp.Meth(sm, "ISelectionManager", "Select", hit.obj);
+            try { return Convert.ToInt32(r) != 0; } catch (Exception) { return false; }
+        }
+
         public FocusResult Focus(Hit hit)
         {
             FocusResult d = new FocusResult();
@@ -474,16 +493,7 @@ namespace KompasTextSearch
             if (doc == null) return d;
             object d2 = Disp.LCall(kompas5, "ActiveDocument2D");
 
-            if (hit.obj != null && hit.kind != "штамп" && hit.kind != "спецификация")
-            {
-                object sm = Disp.Prop(doc, "IKompasDocument2D1", "SelectionManager");
-                if (sm != null)
-                {
-                    Disp.Meth(sm, "ISelectionManager", "UnselectAll");
-                    object r = Disp.Meth(sm, "ISelectionManager", "Select", hit.obj);
-                    try { d.selected = Convert.ToInt32(r) != 0; } catch (Exception) { }
-                }
-            }
+            d.selected = SelectHit(hit);
             if (hit.kind == "спецификация") return d;
 
             // 1) текущий вид = вид находки. SDK обещает 1 при успехе, но
