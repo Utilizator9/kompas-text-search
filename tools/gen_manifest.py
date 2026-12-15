@@ -7,7 +7,7 @@
 # меню — отдельным <menu> с <appItem>, UTF-16 LE + BOM.
 import os, sys
 sys.stdout.reconfigure(encoding="utf-8")
-lib = r"C:\Users\Utilizator\kompas-3d-ai-bridge\apps\text_search\library"
+lib = r"D:\С#\kompas-text-search\deploy"
 
 N = "\u041f\u043e\u0438\u0441\u043a \u0442\u0435\u043a\u0441\u0442\u0430"  # Поиск текста
 

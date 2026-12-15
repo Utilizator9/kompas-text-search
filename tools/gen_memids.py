@@ -67,6 +67,6 @@ for s in SEEDS:
     lines.append('    {"%s", new Dictionary<string,int>{%s}},' % (s, ",".join(ents)))
 lines.append("  };")
 lines.append("}}")
-open(r"C:\Users\Utilizator\kompas-3d-ai-bridge\apps\text_search\library\interop_memids.cs",
+open(r"D:\С#\kompas-text-search\deploy\interop_memids.cs",
      "w", encoding="utf-8").write("\n".join(lines))
 print("interfaces:", len(SEEDS) - len(missing), "missing:", missing)

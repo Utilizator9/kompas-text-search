@@ -6,3 +6,12 @@ build/*.res
 *.new.dll
 __pycache__/
 *.pyc
+
+# рабочий каталог установки (двоичники, резервные копии, локальные пробы)
+deploy/*.dll
+deploy/*.exe
+deploy/*.res
+deploy/*.reg
+deploy/null.cs
+deploy/q.cmd
+deploy/t*.res
