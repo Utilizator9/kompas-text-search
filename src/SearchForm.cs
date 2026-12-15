@@ -1,7 +1,10 @@
 // Форма поиска — создаётся из ExternalRunCommand (команда 1).
 // Одиночный выбор строки — подсветка объекта; двойной клик/Enter — переход с зумом.
+// Режим «панели справа»: форма прижимается к правому краю окна КОМПАСа
+// (TopMost, без кнопки в таскбаре) и следует за окном при перемещении/ресайзе.
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace KompasTextSearch
@@ -17,6 +20,11 @@ namespace KompasTextSearch
         ComboBox cbKind;
         Label status;
         ListView results;
+        System.Windows.Forms.Timer dockTimer;
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct RECT { public int left, top, right, bottom; }
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
 
         public SearchForm(object kompas)
         {
@@ -34,6 +42,12 @@ namespace KompasTextSearch
             // ESC закрывает окно, как в поиске КОМПАСа
             KeyDown += delegate(object s, KeyEventArgs e)
             { if (e.KeyCode == Keys.Escape) { Close(); e.Handled = true; } };
+
+            // «панель справа»: прижимаемся к правому краю окна КОМПАСа
+            DockRight();
+            dockTimer = new System.Windows.Forms.Timer { Interval = 1500 };
+            dockTimer.Tick += delegate { DockRight(); };
+            dockTimer.Start();
 
             var top = new Panel { Dock = DockStyle.Top, Height = 34 };
             var lbl = new Label { Text = "Найти:", AutoSize = true,
@@ -103,6 +117,29 @@ namespace KompasTextSearch
             Controls.Add(status);
             Controls.Add(top);
             AcceptButton = bFind;
+        }
+
+        // Прижим к правому краю окна КОМПАСа: превращаем окно в боковую панель
+        void DockRight()
+        {
+            try
+            {
+                var procs = System.Diagnostics.Process.GetProcessesByName("KOMPAS");
+                foreach (var p in procs)
+                {
+                    IntPtr h = p.MainWindowHandle;
+                    if (h == IntPtr.Zero) continue;
+                    RECT r;
+                    if (!GetWindowRect(h, out r)) continue;
+                    int w = Math.Min(Width, 640);
+                    if (w < 560) w = 560;
+                    int hh = Math.Max(MinimumSize.Height, r.bottom - r.top - 120);
+                    Size = new System.Drawing.Size(w, hh);
+                    Location = new System.Drawing.Point(r.right - w - 8, r.top + 90);
+                    return;
+                }
+            }
+            catch (Exception) { }
         }
 
         static Button MakeButton(string text, int x, EventHandler click)

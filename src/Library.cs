@@ -62,6 +62,7 @@ namespace KompasTextSearch
                 [In] int Command, [In] int DemoMode)
         {
             Log("IKompasLibrary.RunLibraryCommand cmd=" + Command);
+            if (Command == 2) { ShowAbout(); return 1; }
             if (Command != 1) return 0;
             object k = kompas7;
             if (k == null)
@@ -78,6 +79,7 @@ namespace KompasTextSearch
             if (Menu == null) return false;
             Menu.AddSubMenu("Поиск текста");
             Menu.AddMenuCommand(1, "Найти текст...");
+            Menu.AddMenuCommand(2, "О приложении...");
             Menu.EndSubMenu();
             return true;
         }
@@ -223,6 +225,20 @@ namespace KompasTextSearch
             {
                 MessageBox.Show("Поиск текста: " + ex.Message, "Ошибка");
             }
+        }
+
+        static void ShowAbout()
+        {
+            MessageBox.Show(
+                "Поиск текста — полнотекстовый поиск по объектам чертежа " +
+                "и спецификации КОМПАС-3D v22.\r\n\r\n" +
+                "Правообладатель: Солодилов А.Н. (Solodilov A.N.)\r\n" +
+                "https://github.com/Utilizator9\r\n\r\n" +
+                "Лицензия: PolyForm Noncommercial License 1.0.0.\r\n" +
+                "Открытый код с запретом коммерческого использования.\r\n" +
+                "https://polyformproject.org/licenses/noncommercial/1.0.0\r\n\r\n" +
+                "Исходный код и сборки: https://github.com/Utilizator9/kompas-text-search",
+                "О приложении", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         // ---------- самотест (вызывается тестом, без GUI) ----------
