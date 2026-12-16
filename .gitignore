@@ -21,3 +21,4 @@ kts_install.log
 build/kts_check.log
 text-search-v1.1.zip
 build/*.log
+text-search-v*.zip
