@@ -68,7 +68,8 @@ namespace KompasTextSearch
             if (k == null)
                 try { k = Marshal.GetActiveObject("KOMPAS.Application.5"); }
                 catch (Exception) { return 0; }
-            ShowForm(k);
+            // штатная панель свойств КОМПАСа; при сбое — прежнее окно
+            if (!PropPanel.Show(k)) ShowForm(k);
             return 1;
         }
 
