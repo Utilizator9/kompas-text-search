@@ -12,6 +12,8 @@ namespace KompasTextSearch
         public int view = 0;
         public double x = 0, y = 0;
         public bool hasPos = false;
+        public bool sheetCS = false; // x,y — в СК листа (ТТ, штамп): нужен
+                                     // пересчёт ksSheetToView перед ksZoom
         public double rx = 40, ry = 40; // полуразмеры окна зума
         public string meta = "";
         public object obj = null;
@@ -259,7 +261,14 @@ namespace KompasTextSearch
                     object t = Disp.ItemOf(tables, "IDrawingObjects", i);
                     if (t == null) continue;
                     object grid = Disp.Qi(t, "ITable");
-                    if (grid == null) continue;
+                    if (grid == null)
+                    {
+                        // таблица исполнений (ksEmbodimentsTable) и прочие
+                        // ассоциативные таблицы: IAssociationTable.Report ->
+                        // QI на IReportTable -> Text(r,c) (memid 5006)
+                        SearchReportTable(t, vnum, rx, hits);
+                        continue;
+                    }
                     int nr = ToInt(Disp.Prop(grid, "ITable", "RowsCount"), 0);
                     int nc = ToInt(Disp.Prop(grid, "ITable", "ColumnsCount"), 0);
                     for (int r = 0; r < nr; r++)
@@ -286,6 +295,33 @@ namespace KompasTextSearch
                         }
                 }
             }
+        }
+
+        // Ассоциативная таблица (таблица исполнений, связанная с моделью).
+        // Cells are in IReport (aux IReportTable) — get them via QueryInterface
+        // and Text(r,c) -> IText. The table object itself (IDrawingObject)
+        // works for highlighting and bounding boxes.
+        void SearchReportTable(object t, int vnum, Regex rx, List<Hit> hits)
+        {
+            object rep = Disp.Prop(t, "IAssociationTable", "Report");
+            if (rep == null) return;
+            object rt = Disp.Qi(rep, "IReportTable");
+            if (rt == null) return;
+            int nr = ToInt(Disp.Prop(rt, "IReportTable", "RowsCount"), 0);
+            int nc = ToInt(Disp.Prop(rt, "IReportTable", "ColumnsCount"), 0);
+            for (int r = 0; r < nr; r++)
+                for (int c = 0; c < nc; c++)
+                {
+                    object txt = Disp.Qi(Disp.Meth(rt, "IReportTable", "Text", r, c), "IText");
+                    string s = txt == null ? null : CleanFields(StrOf(txt));
+                    if (string.IsNullOrEmpty(s) || !rx.Match(s).Success) continue;
+                    Hit h = new Hit();
+                    h.text = s.Trim(); h.kind = "таблица исполнений";
+                    h.view = vnum; h.obj = t;
+                    h.meta = "ячейка " + (r + 1) + "x" + (c + 1);
+                    h.trow = r; h.tcol = c; h.trs = nr > 0 ? nr : 1; h.tcs = nc > 0 ? nc : 1;
+                    hits.Add(h);
+                }
         }
 
         public List<Hit> Search(string query, bool regex, bool caseSensitive)
@@ -354,16 +390,20 @@ namespace KompasTextSearch
                 // штамп — под рабочей областью рамки справа (ГОСТ, 185 мм шириной).
                 // GetPlaceInsideFrames(0) => [x1,y1,x2,y2]: x2=правый край рамки,
                 // y2=нижний край рабочей области (=верх штампа).
-                double sx = 0, sy = 0;
+                double sx = 0, sy = 0, fx2 = 0, fy2 = 0;
                 bool have = false;
-                object place = Disp.Meth(sheet, "ILayoutSheet", "GetPlaceInsideFrames", 0);
-                List<double> nums = new List<double>();
-                Walk(place, 0, nums);
-                if (nums.Count == 5 && (nums[0] == 0.0 || nums[0] == 1.0))
-                    nums.RemoveAt(0); // служебный bool в начале
-                if (nums.Count >= 4)
+                // GetPlaceInsideFrames(Left,Top,Right,Bottom) — 4 входа-выхода
+                // VT_R8|VT_BYREF (tlb: 16389), БЕЗ номера листа.
+                double[] outs;
+                int gpif = Disp.Memid("ILayoutSheet", "GetPlaceInsideFrames");
+                if (gpif != int.MinValue &&
+                    Disp.InvokeOut(sheet, gpif, null, 4, out outs) &&
+                    outs.Length >= 4)
                 {
-                    double fx2 = nums[2], fy2 = nums[3]; // x2=право рамки, y2=низ рабочей области
+                    // (x1,y1,x2,y2) рабочей области листа: правый край и
+                    // НИЖНИЙ край (= верх штампа)
+                    fx2 = Math.Max(outs[0], outs[2]);
+                    fy2 = Math.Min(outs[1], outs[3]);
                     sx = fx2 - 92.5;
                     sy = fy2 - 27.5;
                     have = true;
@@ -389,8 +429,14 @@ namespace KompasTextSearch
                         Hit h = new Hit();
                         h.text = s.Trim(); h.kind = "штамп";
                         h.meta = "колонка " + cid; h.obj = it;
-                        h.x = sx; h.y = sy; h.hasPos = have;
-                        h.rx = 95; h.ry = 30;
+                        h.view = -1;   // не переключаем вид: координаты СК листа
+                        h.x = sx; h.rx = 100;
+                        // дополнительные поля основной надписи (id >= 100)
+                        // располагаются НАД основным блоком 185x55 — там же по X,
+                        // но выше fy2; целься с запасом вверх
+                        if (cid >= 100) { h.y = fy2 + 40; h.ry = 60; }
+                        else { h.y = sy; h.ry = 30; }
+                        h.hasPos = have; h.sheetCS = have;
                         hits.Add(h);
                     }
                     cid = ToInt(Disp.Meth(stamp, "IStamp", "GetNextColumnId", cid), 0);
@@ -442,9 +488,9 @@ namespace KompasTextSearch
                 if (nBlocks > 0)
                 {
                     int bi = 0;
+                    List<double> starts = new List<double>();
                     if (nBlocks > 1)
                     {
-                        List<double> starts = new List<double>();
                         Walk(Disp.Prop(td, "ITechnicalDemand",
                             "BlocksStartLineNumbers"), 0, starts);
                         for (int b = 0; b < nBlocks; b++)
@@ -452,10 +498,21 @@ namespace KompasTextSearch
                     }
                     double bx1 = g[bi * 4], by1 = g[bi * 4 + 1];
                     double bx2 = g[bi * 4 + 2], by2 = g[bi * 4 + 3];
-                    h.x = (bx1 + bx2) / 2; h.y = (by1 + by2) / 2;
-                    h.rx = Math.Max(10, (bx2 - bx1) / 2);
-                    h.ry = Math.Max(10, (by2 - by1) / 2);
-                    h.hasPos = true;
+                    // целимся в СТРОКУ, а не в блок целиком: строки ТТ идут
+                    // сверху вниз от верхней границы габарита блока
+                    int first = starts.Count > bi ? (int)starts[bi] : 0;
+                    int last = starts.Count > bi + 1 ? (int)starts[bi + 1]
+                                                     : lines.Length;
+                    int inBlk = Math.Max(1, last - first);
+                    double top = Math.Max(by1, by2), bot = Math.Min(by1, by2);
+                    // габарит блока обычно больше текста: считаем строки идущими
+                    // сверху вниз с разумным шагом (не больше 12.5 мм)
+                    double pitch = Math.Min((top - bot) / inBlk, 12.5);
+                    h.x = (bx1 + bx2) / 2;
+                    h.y = top - (li - first + 0.5) * pitch;
+                    h.rx = Math.Max(30, Math.Abs(bx2 - bx1) / 2);
+                    h.ry = Math.Max(10, Math.Min(25, pitch * 2));
+                    h.hasPos = true; h.sheetCS = true;
                     h.meta += ", блок " + (bi + 1) + " из " + nBlocks;
                 }
                 hits.Add(h);
@@ -480,7 +537,9 @@ namespace KompasTextSearch
                     kindFilter == "символы"      ? (h.kind.StartsWith("символ:") ||
                                                     h.kind == "стрелка вида" ||
                                                     h.kind == "участок" || h.kind == "разрез") :
-                    kindFilter == "таблицы"      ? h.kind == "таблица" :
+                    kindFilter == "таблицы"      ? (h.kind == "таблица" ||
+                                                    h.kind == "таблица исполнений") :
+                    kindFilter == "таблица исполнений" ? h.kind == "таблица исполнений" :
                     kindFilter == "штамп"        ? h.kind == "штамп" :
                     kindFilter == "тех. требования" ? h.kind == "тех. требования" :
                     kindFilter == "спецификация" ? h.kind == "спецификация" : true;
@@ -622,9 +681,18 @@ namespace KompasTextSearch
             }
             if (!hit.hasPos) return d;   // нет ни габаритов, ни координат
             // Координаты из свойств символов (штамп, стрелки вида, участки,
-            // разрезы) — уже в СК вида; зум без пересчёта.
+            // разрезы) или СК листа (ТТ, доп. поля штампа).
             x1 = hit.x - hit.rx; y1 = hit.y - hit.ry;
             x2 = hit.x + hit.rx; y2 = hit.y + hit.ry;
+            if (hit.sheetCS && d2 != null)
+            {
+                // СК листа -> СК ТЕКУЩЕГО вида (ksSheetToView, memid 0x59);
+                // без этого зум на ТТ/штамп уезжает в другое место
+                double ax, ay, bx, by;
+                if (SheetToView(d2, x1, y1, out ax, out ay) &&
+                    SheetToView(d2, x2, y2, out bx, out by))
+                { x1 = ax; y1 = ay; x2 = bx; y2 = by; }
+            }
             if (d2 != null)
             {
                 object kz = Disp.LCall(d2, "ksZoom", x1, y1, x2, y2);

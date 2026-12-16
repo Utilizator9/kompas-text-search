@@ -50,8 +50,8 @@ namespace KompasTextSearch
         // значения фильтра «Где» — ровно токены FilterKind в Engine
         static readonly string[] KINDS = new string[]
             { "", "тексты", "размеры", "выноски", "позиции", "таблицы",
-              "символы", "штамп", "тех. требования", "спецификация",
-              "стрелки вида", "участки", "разрезы" };
+              "символы", "штамп", "тех. требования", "таблица исполнений",
+              "спецификация", "стрелки вида", "участки", "разрезы" };
 
         void Create(object kompas)
         {
@@ -88,6 +88,7 @@ namespace KompasTextSearch
             whereList.Add("символы");
             whereList.Add("штамп");
             whereList.Add("тех. требования");
+            whereList.Add("таблица исполнений");
             whereList.Add("спецификация");
             whereList.Add("стрелки вида");
             whereList.Add("участки");

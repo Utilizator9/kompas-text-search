@@ -20,7 +20,7 @@ namespace KompasTextSearch
         ComboBox cbKind;
         Label status;
         ListView results;
-        System.Windows.Forms.Timer dockTimer;
+        static System.Drawing.Rectangle? lastBounds; // куда ставили в прошлый раз
 
         [StructLayout(LayoutKind.Sequential)]
         struct RECT { public int left, top, right, bottom; }
@@ -43,11 +43,18 @@ namespace KompasTextSearch
             KeyDown += delegate(object s, KeyEventArgs e)
             { if (e.KeyCode == Keys.Escape) { Close(); e.Handled = true; } };
 
-            // «панель справа»: прижимаемся к правому краю окна КОМПАСа
-            DockRight();
-            dockTimer = new System.Windows.Forms.Timer { Interval = 1500 };
-            dockTimer.Tick += delegate { DockRight(); };
-            dockTimer.Start();
+            // «панель справа»: прижимаемся к правому краю окна КОМПАСа ОДИН РАЗ.
+            // Никаких таймеров: пользователь может двигать/ресайзить окно как
+            // угодно — оно не прыгает (раньше timer каждые 1.5 с возвращал его
+            // на место — это и было «непредсказуемое поведение»).
+            if (lastBounds.HasValue)
+            {
+                Bounds = lastBounds.Value;
+            }
+            else
+            {
+                DockRight();
+            }
 
             var top = new Panel { Dock = DockStyle.Top, Height = 34 };
             var lbl = new Label { Text = "Найти:", AutoSize = true,
@@ -64,7 +71,8 @@ namespace KompasTextSearch
             cbKind = new ComboBox { Location = new System.Drawing.Point(578, 6),
                                     Width = 130, DropDownStyle = ComboBoxStyle.DropDownList };
             cbKind.Items.AddRange(new object[] { "все", "размеры", "тексты", "выноски",
-                "символы", "таблицы", "штамп", "тех. требования", "спецификация" });
+                "символы", "таблицы", "штамп", "тех. требования",
+                "таблица исполнений", "спецификация" });
             cbKind.SelectedIndex = 0;
             var bFind = MakeButton("Найти", 718, Go(delegate { DoSearch(); }));
             bFind.Width = 64;
@@ -153,6 +161,13 @@ namespace KompasTextSearch
         static EventHandler Go(Action a)
         {
             return delegate { a(); };
+        }
+
+        // сохраняем позицию/размер: следующее открытие — туда же, без прыжков
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            lastBounds = Bounds;
+            base.OnFormClosing(e);
         }
 
         // «приклеенное» поведение: при показе — фокус сразу в строку поиска,
