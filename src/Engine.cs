@@ -397,6 +397,9 @@ namespace KompasTextSearch
                 }
             }
 
+            // технические требования чертежа (ГОСТ 2.316 «Настоящий чертеж…»)
+            SearchTechnicalDemand(doc, rx, hits);
+
             hits.Sort(delegate(Hit a, Hit b)
             {
                 if (a.view != b.view) return a.view.CompareTo(b.view);
@@ -405,6 +408,58 @@ namespace KompasTextSearch
             });
             FilterKind(hits, kindFilter);
             return hits;
+        }
+
+        // Технические требования чертежа: IDrawingDocument.TechnicalDemand ->
+        // ITechnicalDemand.Text (IText, memid 2007 = Str) построчно;
+        // координаты блока — ITechnicalDemand.BlocksGabarits (плоский массив
+        // x1,y1,x2,y2 на каждый блок).
+        void SearchTechnicalDemand(object doc, Regex rx, List<Hit> hits)
+        {
+            object dd = Disp.Qi(doc, "IDrawingDocument");
+            if (dd == null) return;
+            object td = Disp.Prop(dd, "IDrawingDocument", "TechnicalDemand");
+            if (td == null) return;
+            object created = Disp.Prop(td, "ITechnicalDemand", "IsCreated");
+            try { if (created != null && !Convert.ToBoolean(created)) return; }
+            catch (Exception) { }
+            string s = StrOf(Disp.Prop(td, "ITechnicalDemand", "Text"));
+            if (string.IsNullOrEmpty(s)) return;
+            s = CleanFields(s);
+
+            List<double> g = new List<double>();
+            Walk(Disp.Prop(td, "ITechnicalDemand", "BlocksGabarits"), 0, g);
+            int nBlocks = g.Count / 4;
+
+            string[] lines = s.Split('\n');
+            for (int li = 0; li < lines.Length; li++)
+            {
+                string line = lines[li].Trim();
+                if (line.Length == 0 || !rx.Match(line).Success) continue;
+                Hit h = new Hit();
+                h.text = line; h.kind = "тех. требования"; h.view = -1;
+                h.meta = "строка " + (li + 1);
+                if (nBlocks > 0)
+                {
+                    int bi = 0;
+                    if (nBlocks > 1)
+                    {
+                        List<double> starts = new List<double>();
+                        Walk(Disp.Prop(td, "ITechnicalDemand",
+                            "BlocksStartLineNumbers"), 0, starts);
+                        for (int b = 0; b < nBlocks; b++)
+                            if (starts.Count > b && li + 1 >= (int)starts[b]) bi = b;
+                    }
+                    double bx1 = g[bi * 4], by1 = g[bi * 4 + 1];
+                    double bx2 = g[bi * 4 + 2], by2 = g[bi * 4 + 3];
+                    h.x = (bx1 + bx2) / 2; h.y = (by1 + by2) / 2;
+                    h.rx = Math.Max(10, (bx2 - bx1) / 2);
+                    h.ry = Math.Max(10, (by2 - by1) / 2);
+                    h.hasPos = true;
+                    h.meta += ", блок " + (bi + 1) + " из " + nBlocks;
+                }
+                hits.Add(h);
+            }
         }
 
         static void FilterKind(List<Hit> hits, string kindFilter)
@@ -418,11 +473,16 @@ namespace KompasTextSearch
                     kindFilter == "тексты"       ? (h.kind == "текст" || h.kind == "выноска" ||
                                                     h.kind == "позиция") :
                     kindFilter == "выноски"      ? (h.kind == "выноска" || h.kind == "позиция") :
+                    kindFilter == "позиции"      ? h.kind == "позиция" :
+                    kindFilter == "стрелки вида" ? h.kind == "стрелка вида" :
+                    kindFilter == "участки"      ? h.kind == "участок" :
+                    kindFilter == "разрезы"      ? h.kind == "разрез" :
                     kindFilter == "символы"      ? (h.kind.StartsWith("символ:") ||
                                                     h.kind == "стрелка вида" ||
                                                     h.kind == "участок" || h.kind == "разрез") :
                     kindFilter == "таблицы"      ? h.kind == "таблица" :
                     kindFilter == "штамп"        ? h.kind == "штамп" :
+                    kindFilter == "тех. требования" ? h.kind == "тех. требования" :
                     kindFilter == "спецификация" ? h.kind == "спецификация" : true;
                 if (ok) keep.Add(h);
             }

@@ -47,10 +47,11 @@ namespace KompasTextSearch
         Engine engine;
         List<Hit> hits = new List<Hit>();
 
-        // значения фильтра «Где» (индекс -> kind-префикс движка; "" = все)
+        // значения фильтра «Где» — ровно токены FilterKind в Engine
         static readonly string[] KINDS = new string[]
-            { "", "текст", "размер", "выноска", "позиция", "таблица",
-              "символ", "штамп", "спецификация", "вид", "участок", "разрез" };
+            { "", "тексты", "размеры", "выноски", "позиции", "таблицы",
+              "символы", "штамп", "тех. требования", "спецификация",
+              "стрелки вида", "участки", "разрезы" };
 
         void Create(object kompas)
         {
@@ -86,6 +87,7 @@ namespace KompasTextSearch
             whereList.Add("таблицы");
             whereList.Add("символы");
             whereList.Add("штамп");
+            whereList.Add("тех. требования");
             whereList.Add("спецификация");
             whereList.Add("стрелки вида");
             whereList.Add("участки");

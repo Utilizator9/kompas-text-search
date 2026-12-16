@@ -63,26 +63,37 @@ namespace KompasTextSearch
         {
             Log("IKompasLibrary.RunLibraryCommand cmd=" + Command);
             if (Command == 2) { ShowAbout(); return 1; }
-            if (Command != 1) return 0;
+            if (Command != 1 && Command != 3) return 0;
             object k = kompas7;
             if (k == null)
                 try { k = Marshal.GetActiveObject("KOMPAS.Application.5"); }
                 catch (Exception) { return 0; }
-            // штатная панель свойств КОМПАСа; при сбое — прежнее окно
-            if (!PropPanel.Show(k)) ShowForm(k);
+            // команда 1 — окно с общим списком находок (как в v1.1);
+            // команда 3 — штатная панель свойств КОМПАСа
+            if (Command == 3 && PropPanel.Show(k)) return 1;
+            ShowForm(k);
             return 1;
         }
 
-        // Вызов из нативной .rtw-библиотеки (RtwLibrary.cpp -> IDispatch RunPanel).
-        // kompas — API5 KompasObject, переданный КОМПАСом в LibInterfaceNotifyEntry.
-        public void RunPanel([In, MarshalAs(UnmanagedType.IDispatch)] object kompas)
+        // Вызов из нативной .rtw-библиотеки (RtwLibrary.cpp -> IDispatch).
+        // kompas — API5 KompasObject, cmd: 1 = окно со списком, 3 = панель.
+        public void RunCommand(
+                [In, MarshalAs(UnmanagedType.IDispatch)] object kompas,
+                [In] int cmd)
         {
-            Log("RunPanel (rtw)");
+            Log("RunCommand (rtw) cmd=" + cmd);
             object k = kompas != null ? kompas : kompas7;
             if (k == null)
                 try { k = Marshal.GetActiveObject("KOMPAS.Application.5"); }
-                catch (Exception) { Log("RunPanel: no kompas object"); return; }
-            if (!PropPanel.Show(k)) ShowForm(k);
+                catch (Exception) { Log("RunCommand: no kompas object"); return; }
+            if (cmd == 3 && PropPanel.Show(k)) return;
+            ShowForm(k);
+        }
+
+        // Совместимость с rtw из v1.4 (один аргумент) — окно со списком.
+        public void RunPanel([In, MarshalAs(UnmanagedType.IDispatch)] object kompas)
+        {
+            RunCommand(kompas, 1);
         }
 
         bool KompasLibrary.IKompasLibrary.FillLibraryMenu(
@@ -92,6 +103,7 @@ namespace KompasTextSearch
             if (Menu == null) return false;
             Menu.AddSubMenu("Поиск текста");
             Menu.AddMenuCommand(1, "Найти текст...");
+            Menu.AddMenuCommand(3, "Найти текст (панель)...");
             Menu.AddMenuCommand(2, "О приложении...");
             Menu.EndSubMenu();
             return true;
@@ -125,7 +137,8 @@ namespace KompasTextSearch
         {
             itemType = 1;                                  // MENUITEM
             if (number == 1) { command = 1; return "Поиск текста..."; }
-            if (number == 2) { command = -1; itemType = 3; return ""; } // ENDMENU
+            if (number == 2) { command = 3; return "Поиск текста (панель)..."; }
+            if (number == 3) { command = -1; itemType = 3; return ""; } // ENDMENU
             Log("ExternalMenuItem number=" + number);
             return "";
         }
@@ -133,7 +146,8 @@ namespace KompasTextSearch
         public void ExternalRunCommand([In] short command, [In] short mode,
                 [In, MarshalAs(UnmanagedType.IDispatch)] object kompas_)
         {
-            if (command != 1) return;
+            if (command == 3) { if (PropPanel.Show(kompas_)) return; }
+            else if (command != 1) return;
             ShowForm(kompas_);
         }
 
