@@ -24,6 +24,21 @@ License: PolyForm Noncommercial 1.0.0
 
 ## Установка
 
+Быстрая установка (рекомендуется):
+
+       python install.py            # самая свежая обнаруженная версия КОМПАСа
+       python install.py 23         # конкретная версия (v23)
+       python install.py --all      # все установленные версии
+
+   Скрипт сам находит установленные КОМПАС-3D (реестр/Program Files), копирует
+   полный комплект в `Libs\TextSearch`, регистрирует компонент и ПРОВЕРЯЕТ
+   активацию COM, показывая точный HRESULT при отказе. Без прав администратора
+   кладёт файлы в `%LOCALAPPDATA%\KompasTextSearch` и подсказывает, как
+   подключить вручную. Диагностика одной командой: `python build\check.py`
+   (отчёт по реестру, зависимостям и активации; лог `kts_check.log`).
+
+Установка вручную:
+
 1. Собрать (или взять готовое — см. ниже): `KompasTextSearch.dll`,
    `KompasTextSearch.res.dll`, `KompasTextSearch.xml`, `KompasLibrary.dll`
    и четыре interop-dll из `src\lib\`: `Kompas6API5.dll`, `KompasAPI7.dll`,
