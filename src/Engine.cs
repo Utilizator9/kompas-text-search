@@ -32,7 +32,14 @@ namespace KompasTextSearch
         {
             kompas5 = kompas;
             app7 = Disp.LCall(kompas, "ksGetApplication7");
-            if (app7 == null) throw new Exception("ksGetApplication7 failed");
+            if (app7 == null)
+            {
+                // объект уже IApplication (API7) — например из .rtw с
+                // LibIsOnApplication7=TRUE; API5-фолбэки тогда недоступны
+                app7 = kompas;
+                kompas5 = null;
+            }
+            if (app7 == null) throw new Exception("no application interface");
         }
 
         public object ActiveDoc()
