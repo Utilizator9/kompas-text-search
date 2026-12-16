@@ -7,7 +7,7 @@
 # запускает самопроверку активации (как check.py) и пишет kts_install.log.
 # Для копирования в Program Files нужны права администратора.
 import ctypes, ctypes.wintypes as wt
-import glob, os, re, shutil, sys, winreg
+import glob, os, re, shutil, subprocess, sys, winreg
 
 CLS = "{D7A39E51-4C2B-4F18-9B7E-2A6C50F41B83}"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -53,12 +53,13 @@ def find_kompas():
 
 def src_files():
     # Комплект сборки ищем рядом со скриптом: в корне, build\ или src\.
-    cands = {"main": [], "res": [], "xml": [], "extra": []}
+    cands = {"main": [], "res": [], "xml": [], "extra": [], "rtw": []}
     dirs = [HERE, os.path.join(HERE, "build"), os.path.join(HERE, "src")]
     for d in dirs:
         for pat, key in ((DLL_NAME, "main"),
                          ("KompasTextSearch.res.dll", "res"),
-                         ("KompasTextSearch.xml", "xml")):
+                         ("KompasTextSearch.xml", "xml"),
+                         ("KompasTextSearch.rtw", "rtw")):
             p = os.path.join(d, pat)
             if os.path.isfile(p):
                 cands[key].append(p)
@@ -74,28 +75,31 @@ def src_files():
             raise SystemExit("Не найден файл %s (распакуйте архив целиком)"
                              % {"main": DLL_NAME, "res": "res.dll", "xml": "xml"}[key])
     return (cands["main"][0], cands["res"][0], cands["xml"][0],
-            sorted(set(cands["extra"])))
+            sorted(set(cands["extra"])),
+            cands["rtw"][0] if cands["rtw"] else None)
 
-def install_one(ver, kpath, main, res, xml, extra):
+def install_one(ver, kpath, main, res, xml, extra, rtw):
+    files = (main, res, xml) + tuple(extra) + ((rtw,) if rtw else ())
     dst = os.path.join(kpath, "Libs", "TextSearch")
     try:
         os.makedirs(dst, exist_ok=True)
-        for p in (main, res, xml) + tuple(extra):
+        for p in files:
             shutil.copy2(p, os.path.join(dst, os.path.basename(p)))
         out("v%d: файлы скопированы в %s" % (ver, dst))
-        return os.path.join(dst, DLL_NAME)
+        return dst
     except PermissionError:
         # Program Files без админа: ставим в каталог пользователя
         dst = os.path.join(os.environ.get("LOCALAPPDATA", HERE), "KompasTextSearch")
         os.makedirs(dst, exist_ok=True)
-        for p in (main, res, xml) + tuple(extra):
+        for p in files:
             shutil.copy2(p, os.path.join(dst, os.path.basename(p)))
         out("v%d: нет прав на Program Files — файлы положены в %s" % (ver, dst))
         out("     (кнопка на ленте появится только при установке с правами "
             "администратора; подключить приложение можно и отсюда: "
-            "Приложения -> Добавить приложения -> вкладка ActiveX -> "
+            "Приложения -> Добавить приложения: вкладка КОМПАС-приложения -> "
+            "KompasTextSearch.rtw, либо вкладка ActiveX -> "
             "KompasTextSearch.Library)")
-        return os.path.join(dst, DLL_NAME)
+        return dst
 
 def activate_check():
     class GUID(ctypes.Structure):
@@ -118,6 +122,60 @@ def activate_check():
     ole32.CoUninitialize()
     return h
 
+def kompas_running():
+    try:
+        r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq k Kompas.exe"],
+                           capture_output=True)
+        return b"k Kompas.exe" in r.stdout
+    except OSError:
+        return False
+
+def ensure_app_path(ver, app_id, path):
+    # КОМПАС хранит подключённые приложения в UI_AppPaths.config (тип Path).
+    # Если там запись со старой/несуществующей dll (например путь с другой
+    # машины или от v22) — КОМПАС даёт «ошибку подключения». Исправляем путь.
+    cfg = os.path.join(os.environ.get("APPDATA", ""), "ASCON", "KOMPAS-3D",
+                       str(ver), "UI_AppPaths.config")
+    if not os.path.isfile(cfg):
+        out("v%d: нет %s — запись не добавлялась (подключите вручную)" % (ver, cfg))
+        return
+    data = open(cfg, "rb").read()
+    bom = data.startswith(b"\xef\xbb\xbf")
+    txt = data.decode("utf-8-sig", errors="replace")
+    esc = path.replace("&", "&amp;")
+    pat = re.compile(r'<App\s+id="%s"[^>]*/>' % re.escape(app_id))
+    if pat.search(txt):
+        old = pat.search(txt).group(0)
+        m = re.search(r'path="([^"]*)"', old)
+        if m and m.group(1) == esc:
+            out("v%d: запись %s в UI_AppPaths.config корректная" % (ver, app_id))
+            return
+        new = '<App id="%s" path="%s" />' % (app_id, esc)
+        txt = pat.sub(lambda _m: new, txt, count=1)
+        out("v%d: запись %s в UI_AppPaths.config ИСПРАВЛЕНА: %s -> %s"
+            % (ver, app_id, m.group(1) if m else "?", path))
+    else:
+        add = '    <App id="%s" path="%s" />\r\n' % (app_id, esc)
+        for close in ("</XmlRoot>", "</xmlroot>"):
+            if close in txt:
+                txt = txt.replace(close, add + close, 1)
+                break
+        else:
+            out("v%d: формат %s не распознан — добавьте запись вручную" % (ver, cfg))
+            return
+        out("v%d: в UI_AppPaths.config добавлена запись %s -> %s" % (ver, app_id, path))
+    if kompas_running():
+        out("v%d: ВНИМАНИЕ: КОМПАС запущен — при закрытии он может "
+            "перезаписать UI_AppPaths.config; проверьте запись после "
+            "перезапуска" % ver)
+    enc = "utf-8-sig" if bom else "utf-8"
+    try:
+        shutil.copy2(cfg, cfg + ".kts.bak")
+    except OSError:
+        pass
+    with open(cfg, "wb") as f:
+        f.write(txt.encode(enc))
+
 def main():
     args = [a for a in sys.argv[1:]]
     want_all = "--all" in args
@@ -134,14 +192,22 @@ def main():
     elif not want_all:
         kps = kps[-1:]  # самая свежая
 
-    main_, res_, xml_, extra_ = src_files()
-    out("Комплект: %s + %d зависимых dll" % (os.path.basename(main_), len(extra_) + 1))
+    main_, res_, xml_, extra_, rtw_ = src_files()
+    out("Комплект: %s%s + %d зависимых dll"
+        % (os.path.basename(main_),
+           " + " + os.path.basename(rtw_) if rtw_ else "", len(extra_) + 1))
 
     ok = False
     for ver, kp in kps:
-        dll = install_one(ver, kp, main_, res_, xml_, extra_)
-        if not dll:
+        dst = install_one(ver, kp, main_, res_, xml_, extra_, rtw_)
+        if not dst:
             continue
+        dll = os.path.join(dst, DLL_NAME)
+        if rtw_:
+            # «Простая» библиотека подключается путём; кривой/старый путь в
+            # UI_AppPaths.config — типичная «ошибка подключения» на новой машине
+            ensure_app_path(ver, "APP_KompasTextSearch",
+                            os.path.join(dst, "KompasTextSearch.rtw"))
         # регистрация — этим же комплектом
         reg_py = None
         for cand in (os.path.join(HERE, "register.py"),

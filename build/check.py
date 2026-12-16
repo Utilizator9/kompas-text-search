@@ -131,6 +131,31 @@ def main():
             p = os.path.join(HERE, dep)
             out("рядом с dll: %s -> %s" % (dep, "есть" if os.path.isfile(p) else "НЕТ (!)"))
 
+    # 5) список подключаемых приложений КОМПАСа (тип Path)
+    appdata = os.environ.get("APPDATA", "")
+    base = os.path.join(appdata, "ASCON", "KOMPAS-3D")
+    if os.path.isdir(base):
+        import re as _re
+        for nn in sorted(os.listdir(base)):
+            cfg = os.path.join(base, nn, "UI_AppPaths.config")
+            if not os.path.isfile(cfg):
+                continue
+            txt = open(cfg, "rb").read().decode("utf-8-sig", errors="replace")
+            for m in _re.finditer(r'<App\s+id="([^"]*)"[^>]*?path="([^"]*)"', txt):
+                aid, ap = m.group(1), m.group(2).replace("&amp;", "&")
+                if "TextSearch" not in aid and "TextSearch" not in ap:
+                    continue
+                okf = os.path.isfile(ap)
+                ext = os.path.splitext(ap)[1].lower()
+                out("UI_AppPaths[v%s]: id=%s файл=%s тип=%s %s"
+                    % (nn, aid,
+                       "ЕСТЬ" if okf else "НЕТ (!)", ext,
+                       "" if okf else "<- путь не существует: вот откуда "
+                       "«ошибка подключения»"))
+                if okf and ext == ".dll":
+                    out("   (.dll подключена как Path — для надёжнее "
+                        "используйте KompasTextSearch.rtw)")
+
 if __name__ == "__main__":
     main()
     with open(os.path.join(HERE, "kts_check.log"), "w", encoding="utf-8") as f:

@@ -73,6 +73,18 @@ namespace KompasTextSearch
             return 1;
         }
 
+        // Вызов из нативной .rtw-библиотеки (RtwLibrary.cpp -> IDispatch RunPanel).
+        // kompas — API5 KompasObject, переданный КОМПАСом в LibInterfaceNotifyEntry.
+        public void RunPanel([In, MarshalAs(UnmanagedType.IDispatch)] object kompas)
+        {
+            Log("RunPanel (rtw)");
+            object k = kompas != null ? kompas : kompas7;
+            if (k == null)
+                try { k = Marshal.GetActiveObject("KOMPAS.Application.5"); }
+                catch (Exception) { Log("RunPanel: no kompas object"); return; }
+            if (!PropPanel.Show(k)) ShowForm(k);
+        }
+
         bool KompasLibrary.IKompasLibrary.FillLibraryMenu(
                 KompasLibrary.IKompasLibraryMenu Menu)
         {
