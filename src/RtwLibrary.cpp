@@ -96,7 +96,7 @@ extern "C" __declspec(dllexport) void WINAPI LIBRARYENTRY(unsigned int comm)
     LogIt(buf);
 
     if (comm == 2) { ShowAbout(); return; }
-    if (comm != 1) return;
+    if (comm != 1 && comm != 3) return;
 
     HRESULT hrInit = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
 
@@ -126,24 +126,28 @@ extern "C" __declspec(dllexport) void WINAPI LIBRARYENTRY(unsigned int comm)
     }
 
     DISPID id = 0;
-    OLECHAR* name = L"RunPanel";
+    OLECHAR* name = L"RunCommand";
     hr = lib->GetIDsOfNames(IID_NULL, &name, 1, LOCALE_USER_DEFAULT, &id);
-    sprintf_s(buf, "GetIDsOfNames RunPanel hr=0x%08X", (unsigned)hr);
+    sprintf_s(buf, "GetIDsOfNames RunCommand hr=0x%08X", (unsigned)hr);
     LogIt(buf);
     if (SUCCEEDED(hr))
     {
-        VARIANT args[1];
+        // порядок аргументов IDispatch — обратный: [cmd, kompas]
+        VARIANT args[2];
         VariantInit(&args[0]);
-        args[0].vt = VT_DISPATCH;
-        args[0].pdispVal = g_app;      // может быть NULL — движок сам найдёт КОМПАС
+        VariantInit(&args[1]);
+        args[0].vt = VT_I4;
+        args[0].lVal = (LONG)comm;
+        args[1].vt = VT_DISPATCH;
+        args[1].pdispVal = g_app;      // может быть NULL — движок сам найдёт КОМПАС
         DISPPARAMS dp; dp.rgvarg = args; dp.rgdispidNamedArgs = NULL;
-        dp.cArgs = 1; dp.cNamedArgs = 0;
+        dp.cArgs = 2; dp.cNamedArgs = 0;
         VARIANT res; VariantInit(&res);
         EXCEPINFO ei; memset(&ei, 0, sizeof(ei));
         unsigned int sc = 0;
         hr = lib->Invoke(id, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_METHOD,
                          &dp, &res, &ei, &sc);
-        sprintf_s(buf, "RunPanel invoke hr=0x%08X", (unsigned)hr);
+        sprintf_s(buf, "RunCommand invoke hr=0x%08X", (unsigned)hr);
         LogIt(buf);
         VariantClear(&res);
     }

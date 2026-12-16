@@ -64,7 +64,7 @@ namespace KompasTextSearch
             cbKind = new ComboBox { Location = new System.Drawing.Point(578, 6),
                                     Width = 130, DropDownStyle = ComboBoxStyle.DropDownList };
             cbKind.Items.AddRange(new object[] { "все", "размеры", "тексты", "выноски",
-                "символы", "таблицы", "штамп", "спецификация" });
+                "символы", "таблицы", "штамп", "тех. требования", "спецификация" });
             cbKind.SelectedIndex = 0;
             var bFind = MakeButton("Найти", 718, Go(delegate { DoSearch(); }));
             bFind.Width = 64;
