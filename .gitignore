@@ -16,3 +16,4 @@ deploy/null.cs
 deploy/q.cmd
 deploy/t*.res
 deploy/
+build/build_log.txt
