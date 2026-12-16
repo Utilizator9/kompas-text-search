@@ -12,8 +12,24 @@ PROGID = "KompasTextSearch.Library"
 ASM = "KompasTextSearch, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
 CLASS = "KompasTextSearch.Library"
 
-DLL = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), r"C:\Program Files\ASCON\KOMPAS-3D v22\Libs\TextSearch", "KompasTextSearch.dll")
+DLL = sys.argv[1] if len(sys.argv) > 1 else None
+if DLL is None:
+    # авто: ищем установленные КОМПАС-3D vNN (x64 Program Files) и берём
+    # Libs\TextSearch\KompasTextSearch.dll самой свежей версии, где файл есть;
+    # иначе — build\KompasTextSearch.dll рядом с этим скриптом.
+    import glob, re
+    root = os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "ASCON")
+    cands = []
+    def ver(p):
+        m = re.search(r"v(\d+)$", p)
+        return int(m.group(1)) if m else 0
+    for inst in sorted(glob.glob(os.path.join(root, "KOMPAS-3D v*")),
+                       key=ver, reverse=True):
+        p = os.path.join(inst, "Libs", "TextSearch", "KompasTextSearch.dll")
+        if os.path.exists(p):
+            cands.append(p)
+    DLL = cands[0] if cands else os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "KompasTextSearch.dll")
 DLL = os.path.abspath(DLL)
 if not os.path.exists(DLL):
     sys.exit("DLL не найден: " + DLL)
