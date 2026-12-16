@@ -226,7 +226,7 @@ namespace KompasTextSearch
             }
         }
 
-        static int Memid(string iface, string name)
+        public static int Memid(string iface, string name)
         {
             if (iface == null) return int.MinValue;
             System.Collections.Generic.Dictionary<string, int> h;
