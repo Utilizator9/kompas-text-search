@@ -62,7 +62,8 @@ namespace KompasTextSearch
             cbKind = new ComboBox { Location = new System.Drawing.Point(52, 38),
                                     Width = 170, DropDownStyle = ComboBoxStyle.DropDownList };
             cbKind.Items.AddRange(new object[] { "все", "размеры", "тексты", "выноски",
-                "символы", "таблицы", "штамп", "тех. требования",
+                "позиции", "символы", "стрелки вида", "участки", "разрезы",
+                "таблицы", "штамп", "тех. требования",
                 "таблица исполнений", "спецификация" });
             cbKind.SelectedIndex = 0;
             cbCase = new CheckBox { Text = "регистр",
