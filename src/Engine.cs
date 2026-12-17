@@ -174,7 +174,8 @@ namespace KompasTextSearch
         void SearchSymbols(object sym, int vnum, Regex rx, List<Hit> hits)
         {
             string[] colls = { "Roughs", "Bases", "Leaders", "RemoteElements",
-                               "CutLines", "Tolerances" };
+                               "CutLines", "Tolerances", "ViewPointers",
+                               "ConditionIntersects" };
             foreach (string nm in colls)
             {
                 object coll = Disp.Prop(sym, "ISymbols2DContainer", nm);
@@ -374,6 +375,9 @@ namespace KompasTextSearch
                     SearchDims(sym, "RadialDimensions", "IRadialDimensions", vnum, rx, hits);
                     SearchDims(sym, "BreakLineDimensions", "IBreakLineDimensions", vnum, rx, hits);
                     SearchDims(sym, "BreakRadialDimensions", "IBreakRadialDimensions", vnum, rx, hits);
+                    // HeightDimensions: интерфейс API7, в API5-чертеже коллекция
+                    // доступна как общий IDrawingObjects
+                    SearchDims(sym, "HeightDimensions", "IDrawingObjects", vnum, rx, hits);
                     SearchSymbols(sym, vnum, rx, hits);
                     SearchTables(sym, vnum, rx, hits);
                 }
