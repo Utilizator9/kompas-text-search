@@ -18,6 +18,7 @@ namespace KompasTextSearch
         ComboBox cbQuery;
         CheckBox cbCase;
         ComboBox cbKind;
+        Button bFind;
         Label status;
         ListView results;
         static System.Drawing.Rectangle? lastBounds; // куда ставили в прошлый раз
@@ -43,42 +44,36 @@ namespace KompasTextSearch
             KeyDown += delegate(object s, KeyEventArgs e)
             { if (e.KeyCode == Keys.Escape) { Close(); e.Handled = true; } };
 
-            // «панель справа»: прижимаемся к правому краю окна КОМПАСа ОДИН РАЗ.
-            // Никаких таймеров: пользователь может двигать/ресайзить окно как
-            // угодно — оно не прыгает (раньше timer каждые 1.5 с возвращал его
-            // на место — это и было «непредсказуемое поведение»).
-            if (lastBounds.HasValue)
-            {
-                Bounds = lastBounds.Value;
-            }
-            else
-            {
-                DockRight();
-            }
+            var top = new Panel { Dock = DockStyle.Top, Height = 64 };
 
-            var top = new Panel { Dock = DockStyle.Top, Height = 34 };
+            // Верхний ряд: запрос + кнопка «Найти» (заякорены, тянутся за шириной)
             var lbl = new Label { Text = "Найти:", AutoSize = true,
                                   Location = new System.Drawing.Point(6, 9) };
             cbQuery = new ComboBox { Location = new System.Drawing.Point(52, 6),
-                                     Width = 400, DropDownStyle = ComboBoxStyle.DropDown };
+                                     Width = 660, DropDownStyle = ComboBoxStyle.DropDown };
             cbQuery.KeyDown += delegate(object s, KeyEventArgs e)
             { if (e.KeyCode == Keys.Enter) { DoSearch(); e.Handled = true; } };
-            cbCase = new CheckBox { Text = "регистр",
-                                    Location = new System.Drawing.Point(464, 8),
-                                    AutoSize = true };
+            bFind = MakeButton("Найти", 728, Go(delegate { DoSearch(); }));
+            bFind.Width = 64;
+
+            // Второй ряд: фильтры
             var lblKind = new Label { Text = "Где:", AutoSize = true,
-                                      Location = new System.Drawing.Point(538, 9) };
-            cbKind = new ComboBox { Location = new System.Drawing.Point(578, 6),
-                                    Width = 130, DropDownStyle = ComboBoxStyle.DropDownList };
+                                      Location = new System.Drawing.Point(6, 41) };
+            cbKind = new ComboBox { Location = new System.Drawing.Point(52, 38),
+                                    Width = 170, DropDownStyle = ComboBoxStyle.DropDownList };
             cbKind.Items.AddRange(new object[] { "все", "размеры", "тексты", "выноски",
                 "символы", "таблицы", "штамп", "тех. требования",
                 "таблица исполнений", "спецификация" });
             cbKind.SelectedIndex = 0;
-            var bFind = MakeButton("Найти", 718, Go(delegate { DoSearch(); }));
-            bFind.Width = 64;
+            cbCase = new CheckBox { Text = "регистр",
+                                    Location = new System.Drawing.Point(236, 41),
+                                    AutoSize = true };
+            var lblHint = new Label { Text = "двойной клик в списке — перейти",
+                                      AutoSize = true, ForeColor = System.Drawing.Color.Gray,
+                                      Location = new System.Drawing.Point(310, 41) };
 
-            top.Controls.AddRange(new Control[] { lbl, cbQuery, cbCase,
-                lblKind, cbKind, bFind });
+            top.Controls.AddRange(new Control[] { lbl, cbQuery, bFind,
+                lblKind, cbKind, cbCase, lblHint });
 
             results = new ListView
             {
@@ -125,6 +120,37 @@ namespace KompasTextSearch
             Controls.Add(status);
             Controls.Add(top);
             AcceptButton = bFind;
+
+            // «панель справа»: прижимаемся к правому краю окна КОМПАСа ОДИН РАЗ —
+            // ПОСЛЕ создания элементов, чтобы якоря пересчитали ширину поля.
+            // Никаких таймеров: пользователь может двигать/ресайзить окно как
+            // угодно — оно не прыгает.
+            if (lastBounds.HasValue)
+                Bounds = lastBounds.Value;
+            else
+                DockRight();
+            LayoutTopRow();
+        }
+
+        // верхний ряд подгоняется под фактическую ширину окна (якоря в этом
+        // контейнере ведут себя непредсказуемо — считаем сами)
+        void LayoutTopRow()
+        {
+            try
+            {
+                int w = ClientSize.Width;
+                if (w < 300) return;
+                bFind.Left = w - bFind.Width - 10;
+                cbQuery.Width = bFind.Left - cbQuery.Left - 8;
+                if (cbQuery.Width < 120) cbQuery.Width = 120;
+            }
+            catch (Exception) { }
+        }
+
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            LayoutTopRow();
         }
 
         // Прижим к правому краю окна КОМПАСа: превращаем окно в боковую панель

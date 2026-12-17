@@ -68,15 +68,14 @@ namespace KompasTextSearch
             if (k == null)
                 try { k = Marshal.GetActiveObject("KOMPAS.Application.5"); }
                 catch (Exception) { return 0; }
-            // команда 1 — окно с общим списком находок (как в v1.1);
-            // команда 3 — штатная панель свойств КОМПАСа
-            if (Command == 3 && PropPanel.Show(k)) return 1;
+            // команда 1 — окно с общим списком находок (cmd 3 — совместимость, тоже окно)
             ShowForm(k);
             return 1;
         }
 
         // Вызов из нативной .rtw-библиотеки (RtwLibrary.cpp -> IDispatch).
-        // kompas — API5 KompasObject, cmd: 1 = окно со списком, 3 = панель.
+        // kompas — API5 KompasObject, cmd: 1 = окно со списком
+        // (cmd 3 раньше открывал панель свойств — теперь тоже окно).
         public void RunCommand(
                 [In, MarshalAs(UnmanagedType.IDispatch)] object kompas,
                 [In] int cmd)
@@ -86,7 +85,6 @@ namespace KompasTextSearch
             if (k == null)
                 try { k = Marshal.GetActiveObject("KOMPAS.Application.5"); }
                 catch (Exception) { Log("RunCommand: no kompas object"); return; }
-            if (cmd == 3 && PropPanel.Show(k)) return;
             ShowForm(k);
         }
 
@@ -103,7 +101,6 @@ namespace KompasTextSearch
             if (Menu == null) return false;
             Menu.AddSubMenu("Поиск текста");
             Menu.AddMenuCommand(1, "Найти текст...");
-            Menu.AddMenuCommand(3, "Найти текст (панель)...");
             Menu.AddMenuCommand(2, "О приложении...");
             Menu.EndSubMenu();
             return true;
@@ -137,8 +134,7 @@ namespace KompasTextSearch
         {
             itemType = 1;                                  // MENUITEM
             if (number == 1) { command = 1; return "Поиск текста..."; }
-            if (number == 2) { command = 3; return "Поиск текста (панель)..."; }
-            if (number == 3) { command = -1; itemType = 3; return ""; } // ENDMENU
+            if (number == 2) { command = -1; itemType = 3; return ""; } // ENDMENU
             Log("ExternalMenuItem number=" + number);
             return "";
         }
@@ -146,8 +142,7 @@ namespace KompasTextSearch
         public void ExternalRunCommand([In] short command, [In] short mode,
                 [In, MarshalAs(UnmanagedType.IDispatch)] object kompas_)
         {
-            if (command == 3) { if (PropPanel.Show(kompas_)) return; }
-            else if (command != 1) return;
+            if (command != 1) return;
             ShowForm(kompas_);
         }
 
