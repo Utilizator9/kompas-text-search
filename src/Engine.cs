@@ -24,6 +24,9 @@ namespace KompasTextSearch
 
     public class Engine
     {
+        // необязательный лог-хук (для диагностики из плагина; selftest не задаёт)
+        public static System.Action<string> LogHook;
+
         static readonly Regex FieldRe =
             new Regex(@"\^\(#\d+~[^)]*\)([^;~]*);([^~]*)~");
 
@@ -343,7 +346,11 @@ namespace KompasTextSearch
 
             var hits = new List<Hit>();
             object doc = ActiveDoc();
-            if (doc == null) return hits;
+            if (doc == null)
+            {
+                if (LogHook != null) LogHook("Search: ActiveDoc=null");
+                return hits;
+            }
 
             // спецификация?
             object spc = Disp.Qi(doc, "ISpecificationDocument");
@@ -542,6 +549,13 @@ namespace KompasTextSearch
                                                     h.kind == "стрелка вида" ||
                                                     h.kind == "участок" || h.kind == "разрез") :
                     kindFilter == "таблицы"      ? (h.kind == "таблица" ||
+                                                    h.kind == "таблица исполнений") :
+                    // «остальное» — всё, что не тексты/размеры/таблицы
+                    kindFilter == "остальное"    ? !(h.kind == "текст" ||
+                                                    h.kind == "выноска" ||
+                                                    h.kind == "позиция" ||
+                                                    h.kind.StartsWith("размер:") ||
+                                                    h.kind == "таблица" ||
                                                     h.kind == "таблица исполнений") :
                     kindFilter == "таблица исполнений" ? h.kind == "таблица исполнений" :
                     kindFilter == "штамп"        ? h.kind == "штамп" :

@@ -17,7 +17,14 @@ namespace KompasTextSearch
 
         ComboBox cbQuery;
         CheckBox cbCase;
-        ComboBox cbKind;
+        RadioButton[] segBtns;          // сегментный фильтр «Где»
+        string segKind = "";            // токен движка для выбранного сегмента
+        System.Threading.Timer liveDebounce;  // живой поиск (B1): дебаунс 300 мс
+        bool searching = false;
+        // WM_APP+1: сигнал «пора искать» от debounce-таймера окну формы
+        const int WM_APP_SEARCH = 0x8041;
+        [DllImport("user32.dll")]
+        static extern bool PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
         Button bFind;
         Label status;
         ListView results;
@@ -30,6 +37,7 @@ namespace KompasTextSearch
         public SearchForm(object kompas)
         {
             engine = new Engine(kompas);
+            Engine.LogHook = new System.Action<string>(Library.Log);
 
             Text = "Поиск текста";
             FormBorderStyle = FormBorderStyle.SizableToolWindow;
@@ -52,29 +60,69 @@ namespace KompasTextSearch
             cbQuery = new ComboBox { Location = new System.Drawing.Point(52, 6),
                                      Width = 660, DropDownStyle = ComboBoxStyle.DropDown };
             cbQuery.KeyDown += delegate(object s, KeyEventArgs e)
-            { if (e.KeyCode == Keys.Enter) { DoSearch(); e.Handled = true; } };
-            bFind = MakeButton("Найти", 728, Go(delegate { DoSearch(); }));
+            { if (e.KeyCode == Keys.Enter) { KickSearch(); e.Handled = true; } };
+            bFind = MakeButton("Найти", 728, Go(delegate { KickSearch(); }));
             bFind.Width = 64;
 
-            // Второй ряд: фильтры
+            // Второй ряд: сегментный фильтр «Где» (B4) + регистр
             var lblKind = new Label { Text = "Где:", AutoSize = true,
                                       Location = new System.Drawing.Point(6, 41) };
-            cbKind = new ComboBox { Location = new System.Drawing.Point(52, 38),
-                                    Width = 170, DropDownStyle = ComboBoxStyle.DropDownList };
-            cbKind.Items.AddRange(new object[] { "все", "размеры", "тексты", "выноски",
-                "позиции", "символы", "стрелки вида", "участки", "разрезы",
-                "таблицы", "штамп", "тех. требования",
-                "таблица исполнений", "спецификация" });
-            cbKind.SelectedIndex = 0;
+            string[] segNames = { "все", "тексты", "размеры", "таблицы", "остальное" };
+            string[] segTok = { "", "тексты", "размеры", "таблицы", "остальное" };
+            int[] segW = { 48, 68, 76, 76, 88 };
+            var segPanel = new Panel { Location = new System.Drawing.Point(52, 36),
+                                       Height = 28 };
+            segBtns = new RadioButton[segNames.Length];
+            int x = 0;
+            for (int i = 0; i < segNames.Length; i++)
+            {
+                var rb = new RadioButton
+                {
+                    Text = segNames[i], Appearance = Appearance.Button,
+                    AutoSize = false, Width = segW[i], Height = 26,
+                    Location = new System.Drawing.Point(x, 0),
+                    TextAlign = System.Drawing.ContentAlignment.MiddleCenter,
+                    Tag = segTok[i],
+                };
+                if (i == 0) rb.Checked = true;
+                string tok = segTok[i];
+                rb.CheckedChanged += delegate(object s, EventArgs e)
+                {
+                    var r = (RadioButton)s;
+                    if (!r.Checked) return;
+                    segKind = (string)r.Tag;
+                    KickSearch();
+                };
+                segPanel.Controls.Add(rb);
+                segBtns[i] = rb;
+                x += segW[i] - 1;
+            }
+            segPanel.Width = x;
             cbCase = new CheckBox { Text = "регистр",
-                                    Location = new System.Drawing.Point(236, 41),
+                                    Location = new System.Drawing.Point(x + 64, 41),
                                     AutoSize = true };
-            var lblHint = new Label { Text = "двойной клик в списке — перейти",
-                                      AutoSize = true, ForeColor = System.Drawing.Color.Gray,
-                                      Location = new System.Drawing.Point(310, 41) };
 
             top.Controls.AddRange(new Control[] { lbl, cbQuery, bFind,
-                lblKind, cbKind, cbCase, lblHint });
+                lblKind, segPanel, cbCase });
+
+            // живой поиск (B1): дебаунс 300 мс. Штатный WinForms-таймер не
+            // подходит: msg-цикл КОМПАСа не диспетчит WM_TIMER. Используем
+            // System.Threading.Timer + PostMessage собственного сообщения форме.
+            cbQuery.TextChanged += delegate
+            {
+                if (liveDebounce != null) liveDebounce.Dispose();
+                liveDebounce = new System.Threading.Timer(
+                    delegate
+                    {
+                        try
+                        {
+                            if (!IsDisposed && IsHandleCreated)
+                                PostMessageW(Handle, WM_APP_SEARCH, IntPtr.Zero, IntPtr.Zero);
+                        }
+                        catch (Exception) { }
+                    }, null, 300, System.Threading.Timeout.Infinite);
+            };
+            cbCase.CheckedChanged += delegate { KickSearch(); };
 
             results = new ListView
             {
@@ -148,6 +196,27 @@ namespace KompasTextSearch
             catch (Exception) { }
         }
 
+        // инициировать поиск вне контекста sent-сообщений: напрямую из
+        // обработчиков кликов COM к КОМПАСу может вернуть null, а через
+        // posted-сообщение (WndProc) — всегда работает
+        void KickSearch()
+        {
+            if (IsHandleCreated) PostMessageW(Handle, WM_APP_SEARCH, IntPtr.Zero, IntPtr.Zero);
+            else DoSearch();
+        }
+
+        // сигнал от debounce-таймера живого поиска: искать на потоке окна
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WM_APP_SEARCH)
+            {
+                try { DoSearch(); }
+                catch (Exception ex) { Library.Log("DoSearch ex: " + ex); }
+                return;
+            }
+            base.WndProc(ref m);
+        }
+
         protected override void OnSizeChanged(EventArgs e)
         {
             base.OnSizeChanged(e);
@@ -212,9 +281,15 @@ namespace KompasTextSearch
             if (n > 0) { cbQuery.SelectionStart = 0; cbQuery.SelectionLength = n; }
         }
 
+        // для теста живого поиска: SetQuery — программная смена текста
+        // (TextChanged → живой таймер), затем TestStatus() читает строку состояния
+        public void SetQuery(string q) { cbQuery.Text = q; }
+        public string GetStatus() { return status.Text; }
+
         public string RunTest(string q)
         {
             cbQuery.Text = q;
+            lastKey = null;
             DoSearch();
             string first = "";
             if (results.Items.Count > 0)
@@ -236,29 +311,41 @@ namespace KompasTextSearch
                 cbQuery.Items.RemoveAt(cbQuery.Items.Count - 1);
         }
 
+        string lastKey = null;   // от противного: не искать дважды одно и то же
         void DoSearch()
         {
+            if (searching) return;
             string q = cbQuery.Text.Trim();
-            if (q.Length == 0) return;
-            RememberQuery(q);
-            hits = engine.Search(q, false, cbCase.Checked,
-                cbKind.SelectedItem == null ? "все" : (string)cbKind.SelectedItem);
-            results.BeginUpdate();
-            results.Items.Clear();
-            foreach (Hit h in hits)
+            string flt = segKind.Length == 0 ? "все" : segKind;
+            string key = q + "\n" + (cbCase.Checked ? "1" : "0") + "\n" + flt;
+            if (q.Length == 0) { Clear(); lastKey = null; return; }
+            if (key == lastKey) return;
+            searching = true;
+            try
             {
-                var it = new ListViewItem(h.kind);
-                it.SubItems.Add("в." + h.view);
-                it.SubItems.Add("(" + h.x.ToString("0.#") + "," + h.y.ToString("0.#") + ")");
-                it.SubItems.Add(h.meta);
-                it.SubItems.Add(Trim(h.text, 90));
-                results.Items.Add(it);
+                RememberQuery(q);
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                hits = engine.Search(q, false, cbCase.Checked, flt);
+                sw.Stop();
+                lastKey = key;
+                results.BeginUpdate();
+                results.Items.Clear();
+                foreach (Hit h in hits)
+                {
+                    var it = new ListViewItem(h.kind);
+                    it.SubItems.Add("в." + h.view);
+                    it.SubItems.Add("(" + h.x.ToString("0.#") + "," + h.y.ToString("0.#") + ")");
+                    it.SubItems.Add(h.meta);
+                    it.SubItems.Add(Trim(h.text, 90));
+                    results.Items.Add(it);
+                }
+                results.EndUpdate();
+                status.Text = hits.Count + " находок \u00b7 " + sw.ElapsedMilliseconds +
+                    " мс \u00b7 фильтр \u00ab" + flt + "\u00bb \u00b7 двойной клик — перейти";
+                index = -1;
+                if (hits.Count > 0) results.Items[0].Selected = true;
             }
-            results.EndUpdate();
-            status.Text = "найдено: " + hits.Count +
-                "  (клик — подсветка, двойной клик/Enter — перейти)";
-            index = -1;
-            if (hits.Count > 0) results.Items[0].Selected = true;
+            finally { searching = false; }
         }
 
         void Step(int delta)

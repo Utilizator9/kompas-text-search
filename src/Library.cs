@@ -49,11 +49,20 @@ namespace KompasTextSearch
         {
             kompas7 = ApplicationInterface;
             Log("IKompasLibrary.InitLibrary");
+            // Ctrl+Shift+F/Х открывает поиск; окно и хоткей живут на
+            // отдельном UI-потоке с нормальной петлёй сообщений
+            Ui.Post(delegate { HotkeyWnd.Install(); });
             return true;
         }
 
         bool KompasLibrary.IKompasLibrary.BeginUnloadLibrary()
         {
+            Ui.Shutdown(delegate
+            {
+                HotkeyWnd.Remove();
+                if (form != null && !form.IsDisposed) form.Close();
+                form = null;
+            });
             kompas7 = null;
             return true;
         }
@@ -235,18 +244,80 @@ namespace KompasTextSearch
             ShowForm(kompas);
         }
 
+        // Собственный UI-поток со штатной петлёй WinForms. КОМПАС вызывает
+        // библиотеку с потока, который НЕ вытаскивает сообщения из очереди
+        // (posted-сообщения и WM_TIMER до окна не доходят, хотя sent-работают),
+        // поэтому окно живёт на отдельном STA-потоке с Application.Run().
+        static class Ui
+        {
+            static Control pump;
+            static readonly System.Threading.ManualResetEventSlim ready =
+                new System.Threading.ManualResetEventSlim();
+
+            public static void Ensure()
+            {
+                lock (typeof(Ui))
+                {
+                    if (pump != null && !pump.IsDisposed) return;
+                    var th = new System.Threading.Thread(Run);
+                    th.SetApartmentState(System.Threading.ApartmentState.STA);
+                    th.IsBackground = true;
+                    th.Name = "KTS-UI";
+                    th.Start();
+                    ready.Wait(5000);
+                }
+            }
+
+            static void Run()
+            {
+                ready.Reset();
+                pump = new Control();
+                IntPtr h = pump.Handle;         // хендл на этом потоке
+                Application.Run();              // нормальный msg-pump
+            }
+
+            // выполнить делегат на UI-потоке (синхронно)
+            public static void Post(Action a)
+            {
+                Ensure();
+                Control c = pump;
+                if (c != null && !c.IsDisposed && c.InvokeRequired) c.Invoke(a);
+                else a();
+            }
+
+            public static void Shutdown(Action beforeQuit)
+            {
+                Control c = pump;
+                if (c == null || c.IsDisposed) return;
+                try
+                {
+                    Action quit = delegate
+                    {
+                        if (beforeQuit != null) beforeQuit();
+                        Application.ExitThread();
+                    };
+                    c.Invoke(quit);
+                }
+                catch (Exception) { }
+                pump = null;
+            }
+        }
+
         static void ShowForm(object kompas)
         {
-            if (form != null && !form.IsDisposed) { form.FocusQuery(); return; }
-            try
+            Ui.Post(delegate
             {
-                form = new SearchForm(kompas);
-                form.Show();
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show("Поиск текста: " + ex.Message, "Ошибка");
-            }
+                if (form != null && !form.IsDisposed) { form.FocusQuery(); return; }
+                try
+                {
+                    form = new SearchForm(kompas);
+                    form.Show();
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("Поиск текста: " + ex.Message, "Ошибка");
+                }
+            });
         }
 
         static void ShowAbout()
@@ -312,6 +383,43 @@ namespace KompasTextSearch
             catch (Exception ex) { return "ui_test_failed: " + ex.Message; }
         }
 
+        // Тест живого поиска (B1): TestLive меняет текст поля — TextChanged
+        // запускает живой таймер, он сам ищет; TestStatus() — строка состояния.
+        public string TestLive([MarshalAs(UnmanagedType.BStr)] string query)
+        {
+            string r = "no form";
+            Ui.Post(delegate
+            {
+                if (form == null || form.IsDisposed) r = "no form";
+                else { form.SetQuery(query); r = "query set"; }
+            });
+            return r;
+        }
+
+        public string TestStatus()
+        {
+            string r = "no form";
+            Ui.Post(delegate
+            {
+                r = (form == null || form.IsDisposed) ? "no form" : form.GetStatus();
+            });
+            return r;
+        }
+
+        // проверка B7 без физической клавиатуры: постим WM_HOTKEY себе в
+        // message-only окно — тот же путь, что и у реальной комбинации
+        public string TestHotkey()
+        {
+            if (HotkeyWnd.hwnd == IntPtr.Zero) return "hotkey not installed";
+            bool ok = PostMessageWMHotkey(HotkeyWnd.hwnd, 0x0312u,
+                (UIntPtr)HotkeyWnd.hotkeySlot,
+                (UIntPtr)((0x2u | 0x8u) | (HotkeyWnd.hotkeyVk << 16)));
+            return "posted=" + ok;
+        }
+
+        [DllImport("user32.dll", EntryPoint = "PostMessageW")]
+        static extern bool PostMessageWMHotkey(IntPtr h, uint msg, UIntPtr w, UIntPtr l);
+
         // ---------- диагностика ----------
         [return: MarshalAs(UnmanagedType.BStr)]
         public string Diagnose()
@@ -376,6 +484,86 @@ namespace KompasTextSearch
                     return;
                 }
                 catch (Exception) { }
+            }
+        }
+
+        // ---------- глобальная горячая клавиша Ctrl+Shift+F (B7) ----------
+        // Сообщение-only окно (HWND_MESSAGE) на потоке, где вызван InitLibrary
+        // (главный поток КОМПАСа): WM_HOTKEY приходит в WndProc.
+        class HotkeyWnd : NativeWindow
+        {
+            const int WM_HOTKEY = 0x0312;
+            const int HOTKEY_ID = 0xF101;
+            static HotkeyWnd inst;
+            public static IntPtr hwnd;          // для диагностики (TestHotkey)
+            public static int hotkeySlot = HOTKEY_ID;
+            public static uint hotkeyVk;
+
+            [DllImport("user32.dll")]
+            static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+            [DllImport("user32.dll")]
+            static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+
+            public static void Install()
+            {
+                if (inst != null) return;
+                try
+                {
+                    var w = new HotkeyWnd();
+                    var cp = new CreateParams();
+                    cp.Parent = (IntPtr)(-3);            // HWND_MESSAGE
+                    w.CreateHandle(cp);
+                    // MOD_CONTROL(0x2)|MOD_SHIFT(0x8): сначала 'F', если занято — 'Х'
+                    // (VK 'X' — физическая клавиша, не зависит от раскладки)
+                    string got = null;
+                    uint[] vk = { 0x46, 0x58 };  // F, X
+                    string[] nm = { "Ctrl+Shift+F", "Ctrl+Shift+Х" };
+                    for (int i = 0; i < vk.Length; i++)
+                        if (RegisterHotKey(w.Handle, HOTKEY_ID + i, 0x2 | 0x8, vk[i]))
+                        {
+                            hotkeySlot = HOTKEY_ID + i;
+                            hotkeyVk = vk[i];
+                            got = nm[i];
+                            break;
+                        }
+                    if (got == null)
+                    {
+                        Library.Log("hotkey: не зарегистрирована (занята?)");
+                        w.DestroyHandle();
+                        return;
+                    }
+                    inst = w;
+                    hwnd = w.Handle;
+                    Library.Log("hotkey ok: " + got);
+                }
+                catch (Exception ex) { Library.Log("hotkey: " + ex.Message); }
+            }
+
+            public static void Remove()
+            {
+                if (inst == null) return;
+                try
+                {
+                    UnregisterHotKey(inst.Handle, hotkeySlot);
+                    inst.DestroyHandle();
+                }
+                catch (Exception) { }
+                inst = null;
+            }
+
+            protected override void WndProc(ref Message m)
+            {
+                if (m.Msg == WM_HOTKEY)
+                {
+                    Library.Log("WM_HOTKEY #" + m.WParam.ToInt32());
+                    object k = kompas7;
+                    if (k == null)
+                        try { k = Marshal.GetActiveObject("KOMPAS.Application.5"); }
+                        catch (Exception) { return; }
+                    ShowForm(k);
+                    return;
+                }
+                base.WndProc(ref m);
             }
         }
 
