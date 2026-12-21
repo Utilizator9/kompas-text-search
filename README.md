@@ -1,4 +1,4 @@
-﻿# Поиск текста — приложение для КОМПАС-3D v22
+﻿# Поиск текста — приложение для КОМПАС-3D
 
 Ищет текст по чертежам (.cdw) и спецификациям (.spw).
 
@@ -11,24 +11,19 @@
        python install.py --all      # все установленные версии
 
    Скрипт сам находит установленные КОМПАС-3D (реестр/Program Files), копирует
-   полный комплект в `Libs\TextSearch`, регистрирует компонент и ПРОВЕРЯЕТ
-   активацию COM, показывая точный HRESULT при отказе. Без прав администратора
-   кладёт файлы в `%LOCALAPPDATA%\KompasTextSearch` и подсказывает, как
-   подключить вручную. Диагностика одной командой: `python build\check.py`
+   полный комплект в `Libs\TextSearch`, регистрирует компонент и проверяет
+   активацию COM, показывая точный HRESULT при отказе.
    (отчёт по реестру, зависимостям и активации; лог `kts_check.log`).
 
 Установка вручную:
 
 1. Собрать (или взять готовое — см. ниже): `KompasTextSearch.dll`,
    `KompasTextSearch.res.dll`, `KompasTextSearch.xml`, `KompasLibrary.dll`
-   и четыре interop-dll из `src\lib\`: `Kompas6API5.dll`, `KompasAPI7.dll`,
-   `Kompas6Constants.dll`, `KAPITypes.dll`.
+
 2. Скопировать их в штатное место приложений КОМПАСа (для вашей версии):
 
-       C:\Program Files\ASCON\KOMPAS-3D v22\Libs\TextSearch\
-       C:\Program Files\ASCON\KOMPAS-3D v23\Libs\TextSearch\
+       \Libs\TextSearch\
 
-   Все перечисленные dll обязаны лежать рядом с основной dll.
 3. Зарегистрировать компонент в реестре своего пользователя (права администратора
    не нужны):
 
@@ -53,12 +48,6 @@ build\build.bat
 другая версия Windows SDK.
 
 Сборка .rtw-обёртки: `build\build_rtw.bat` (cl.exe из VS BuildTools, x64).
-
-Два неочевидных момента:
-- имя сборки должно быть `KompasTextSearch` (не `…new`, не `…v2`) — иначе
-  COM-активация падает с `0x80131040`;
-- `KompasLibrary.dll` нужен не только при сборке (`/r:`), но и рядом с dll при
-  запуске.
 
 ## Лицензия
 
