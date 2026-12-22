@@ -28,3 +28,4 @@ build/interop/
 build/*.lib
 build/*.exp
 build/*.rtw
+build/RCa*

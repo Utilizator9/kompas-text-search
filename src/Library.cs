@@ -273,6 +273,9 @@ namespace KompasTextSearch
                 ready.Reset();
                 pump = new Control();
                 IntPtr h = pump.Handle;         // хендл на этом потоке
+                ready.Set();                    // БЫЛО: не сигнализировалось —
+                                                // Ensure() ждал все 5000 мс при
+                                                // каждой первой загрузке плагина
                 Application.Run();              // нормальный msg-pump
             }
 

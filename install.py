@@ -54,7 +54,9 @@ def find_kompas():
 def src_files():
     # Комплект сборки ищем рядом со скриптом: в корне, build\ или src\.
     cands = {"main": [], "res": [], "xml": [], "extra": [], "rtw": []}
-    dirs = [HERE, os.path.join(HERE, "build"), os.path.join(HERE, "src")]
+    dirs = [HERE, os.path.join(HERE, "build"), os.path.join(HERE, "src"),
+            os.path.join(HERE, "KompasTextSearch"),
+            os.path.join(HERE, "deploy", "KompasTextSearch")]
     for d in dirs:
         for pat, key in ((DLL_NAME, "main"),
                          ("KompasTextSearch.res.dll", "res"),
@@ -89,18 +91,17 @@ def install_one(ver, kpath, main, res, xml, extra, rtw):
         out("v%d: файлы скопированы в %s" % (ver, dst))
         return dst
     except PermissionError:
-        # Program Files без админа: ставим в каталог пользователя
-        dst = os.path.join(os.environ.get("LOCALAPPDATA", HERE), "KompasTextSearch")
-        os.makedirs(dst, exist_ok=True)
+        # AppData-фолбэков НЕТ: приложение живёт только в <КОМПАС>\Libs.
+        # Готовим комплект рядом со скриптом — пользователь копирует сам.
+        stage = os.path.join(HERE, "deploy", "KompasTextSearch")
+        os.makedirs(stage, exist_ok=True)
         for p in files:
-            shutil.copy2(p, os.path.join(dst, os.path.basename(p)))
-        out("v%d: нет прав на Program Files — файлы положены в %s" % (ver, dst))
-        out("     (кнопка на ленте появится только при установке с правами "
-            "администратора; подключить приложение можно и отсюда: "
-            "Приложения -> Добавить приложения: вкладка КОМПАС-приложения -> "
-            "KompasTextSearch.rtw, либо вкладка ActiveX -> "
-            "KompasTextSearch.Library)")
-        return dst
+            shutil.copy2(p, os.path.join(stage, os.path.basename(p)))
+        out("v%d: НЕТ ДОСТУПА к %s (нужны права администратора)." % (ver, dst))
+        out("     Комплект подготовлен здесь: %s" % stage)
+        out("     Скопируйте каталог «KompasTextSearch» в %s и повторите: "
+            "python install.py %d" % (os.path.join(kpath, "Libs"), ver))
+        return None
 
 def activate_check():
     class GUID(ctypes.Structure):
