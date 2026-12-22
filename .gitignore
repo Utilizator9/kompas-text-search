@@ -25,3 +25,6 @@ text-search-v*.zip
 
 # interop-сборки: генерируются build.bat из TLB КОМПАС-SDK
 build/interop/
+build/*.lib
+build/*.exp
+build/*.rtw
