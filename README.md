@@ -11,7 +11,7 @@
        python install.py --all      # все установленные версии
 
    Скрипт сам находит установленные КОМПАС-3D (реестр/Program Files), копирует
-   полный комплект в `Libs\TextSearch`, регистрирует компонент и проверяет
+   полный комплект в `Libs\KompasTextSearch`, регистрирует компонент и проверяет
    активацию COM, показывая точный HRESULT при отказе.
    (отчёт по реестру, зависимостям и активации; лог `kts_check.log`).
 
@@ -19,23 +19,26 @@
 
 1. Собрать (или взять готовое — см. ниже): `KompasTextSearch.dll`,
    `KompasTextSearch.res.dll`, `KompasTextSearch.rtw`, `KompasTextSearch.xml`,
-   `KompasLibrary.dll`
+   `KompasLibrary.dll` и четыре interop-сборки КОМПАС-API (`Kompas6API5.dll`,
+   `KompasAPI7.dll`, `Kompas6Constants.dll`, `KAPITypes.dll`). Interop-сборки
+   генерируются `build.bat` (утилита TlbImp) из TLB в `<КОМПАС>\SDK\lib`;
+   в репозитории они не лежат.
 
 2. Скопировать их в штатное место приложений КОМПАСа (для вашей версии):
 
-       \Libs\TextSearch\
+       \Libs\KompasTextSearch\
 
 3. Зарегистрировать компонент в реестре своего пользователя (права администратора
    не нужны):
 
        python build\register.py
 
-   Без аргумента скрипт сам находит `Libs\TextSearch\KompasTextSearch.dll`
+   Без аргумента скрипт сам находит `Libs\KompasTextSearch\KompasTextSearch.dll`
    в самой свежей установленной версии КОМПАСа (v22, v23, ...); можно указать
    путь к dll явным аргументом.
 
 4. В КОМПАСе: **Приложения → Добавить приложение… → «КОМПАС-Приложения (*.dll)»**
-   и указать `...\Libs\TextSearch\KompasTextSearch.dll`. Перезапустить КОМПАС.
+   и указать `...\Libs\KompasTextSearch\KompasTextSearch.dll`. Перезапустить КОМПАС.
 
 ## Сборка
 
@@ -45,8 +48,10 @@ build\build.bat
 
 Скрипт собирает ресурсы панели (`rc.exe` → `KompasTextSearch.res.dll`), затем саму
 библиотеку `csc`-ем в `build\KompasTextSearch.dll` и консольную проверку
-`selftest.exe`. Пути к `rc.exe`/`link.exe` поправьте в начале скрипта, если у вас
-другая версия Windows SDK.
+`selftest.exe`. Перед сборкой скрипт генерирует interop-сборки из TLB
+установленного КОМПАС-SDK (`<КОМПАС>\SDK\lib`, путь — в начале скрипта);
+нужен TlbImp.exe из Windows SDK. Пути к `rc.exe`/`link.exe` поправьте там же,
+если у вас другая версия Windows SDK.
 
 Сборка .rtw-обёртки: `build\build_rtw.bat` (cl.exe из VS BuildTools, x64).
 
