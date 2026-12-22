@@ -18,7 +18,8 @@
 Установка вручную:
 
 1. Собрать (или взять готовое — см. ниже): `KompasTextSearch.dll`,
-   `KompasTextSearch.res.dll`, `KompasTextSearch.xml`, `KompasLibrary.dll`
+   `KompasTextSearch.res.dll`, `KompasTextSearch.rtw`, `KompasTextSearch.xml`,
+   `KompasLibrary.dll`
 
 2. Скопировать их в штатное место приложений КОМПАСа (для вашей версии):
 
