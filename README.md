@@ -37,8 +37,13 @@
    в самой свежей установленной версии КОМПАСа (v22, v23, ...); можно указать
    путь к dll явным аргументом.
 
-4. В КОМПАСе: **Приложения → Добавить приложение… → «КОМПАС-Приложения (*.dll)»**
-   и указать `...\Libs\KompasTextSearch\KompasTextSearch.dll`. Перезапустить КОМПАС.
+4. В `%APPDATA%\ASCON\KOMPAS-3D\<версия>\KOMPAS.kit.config` (UTF-16 LE) в секцию
+   приложений добавить строку загрузки .rtw-обёртки (как у штатных приложений):
+
+       <Application libType="lbt_rtw_ocx" path="C:\Program Files\ASCON\KOMPAS-3D vNN\Libs\KompasTextSearch\KompasTextSearch.rtw" id="KompasTextSearch.rtw" libName="Поиск текста" displayName="Поиск текста" autostart="true"/>
+
+   Перезапустить КОМПАС. Проверка: в `%TEMP%\kts_panel.log` появится строка
+   `rtw: LibInterfaceNotifyEntry`.
 
 ## Сборка
 
