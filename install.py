@@ -67,9 +67,10 @@ def src_files():
         ex = os.path.join(d, "KompasLibrary.dll")
         if os.path.isfile(ex):
             cands["extra"].append(ex)
-        libd = os.path.join(d, "lib")
-        if os.path.isdir(libd):
-            cands["extra"] += glob.glob(os.path.join(libd, "*.dll"))
+        for libname in ("lib", "interop"):
+            libd = os.path.join(d, libname)
+            if os.path.isdir(libd):
+                cands["extra"] += glob.glob(os.path.join(libd, "*.dll"))
     for key, need in (("main", True), ("res", True), ("xml", True)):
         if not cands[key]:
             raise SystemExit("Не найден файл %s (распакуйте архив целиком)"
@@ -80,7 +81,7 @@ def src_files():
 
 def install_one(ver, kpath, main, res, xml, extra, rtw):
     files = (main, res, xml) + tuple(extra) + ((rtw,) if rtw else ())
-    dst = os.path.join(kpath, "Libs", "TextSearch")
+    dst = os.path.join(kpath, "Libs", "KompasTextSearch")
     try:
         os.makedirs(dst, exist_ok=True)
         for p in files:

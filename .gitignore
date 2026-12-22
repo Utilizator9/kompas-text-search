@@ -22,3 +22,6 @@ build/kts_check.log
 text-search-v1.1.zip
 build/*.log
 text-search-v*.zip
+
+# interop-сборки: генерируются build.bat из TLB КОМПАС-SDK
+build/interop/

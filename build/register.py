@@ -25,7 +25,7 @@ if DLL is None:
         return int(m.group(1)) if m else 0
     for inst in sorted(glob.glob(os.path.join(root, "KOMPAS-3D v*")),
                        key=ver, reverse=True):
-        p = os.path.join(inst, "Libs", "TextSearch", "KompasTextSearch.dll")
+        p = os.path.join(inst, "Libs", "KompasTextSearch", "KompasTextSearch.dll")
         if os.path.exists(p):
             cands.append(p)
     DLL = cands[0] if cands else os.path.join(
