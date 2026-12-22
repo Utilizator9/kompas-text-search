@@ -340,7 +340,8 @@ namespace KompasTextSearch
             try
             {
                 rx = new Regex(regex ? query : Regex.Escape(query),
-                    caseSensitive ? RegexOptions.None : RegexOptions.IgnoreCase);
+                    caseSensitive ? RegexOptions.None : RegexOptions.IgnoreCase,
+                    TimeSpan.FromSeconds(2));   // защита от зависания на «плохом» regex
             }
             catch (Exception) { return new List<Hit>(); }
 

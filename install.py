@@ -126,9 +126,9 @@ def activate_check():
 
 def kompas_running():
     try:
-        r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq k Kompas.exe"],
+        r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq KOMPAS.exe"],
                            capture_output=True)
-        return b"k Kompas.exe" in r.stdout
+        return b"KOMPAS.exe" in r.stdout.upper()
     except OSError:
         return False
 

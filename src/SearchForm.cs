@@ -263,6 +263,8 @@ namespace KompasTextSearch
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             lastBounds = Bounds;
+            // debounce-таймер живого поиска не должен переживать закрытие
+            if (liveDebounce != null) { liveDebounce.Dispose(); liveDebounce = null; }
             base.OnFormClosing(e);
         }
 

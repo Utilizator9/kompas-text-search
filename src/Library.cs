@@ -163,6 +163,10 @@ namespace KompasTextSearch
             {
                 string p = System.IO.Path.Combine(
                     System.IO.Path.GetTempPath(), "kts_panel.log");
+                // лог не должен расти бесконечно: при >256 КБ обрезаем начало
+                System.IO.FileInfo fi = new System.IO.FileInfo(p);
+                if (fi.Exists && fi.Length > 262144)
+                    System.IO.File.WriteAllText(p, "");
                 System.IO.File.AppendAllText(p,
                     DateTime.Now.ToString("HH:mm:ss.fff") + "  " + s + "\r\n");
             }
