@@ -9,5 +9,5 @@ using System.Runtime.InteropServices;
 // AssemblyVersion фиксирован: под него зарегистрирован COM-класс (register.py).
 // Человеческая версия — в AssemblyFileVersion; совпадает с тегом релиза.
 [assembly: AssemblyVersion("0.0.0.0")]
-[assembly: AssemblyFileVersion("1.8.0.0")]
-[assembly: AssemblyInformationalVersion("1.8")]
+[assembly: AssemblyFileVersion("1.9.0.0")]
+[assembly: AssemblyInformationalVersion("1.9")]
